@@ -1,0 +1,227 @@
+name: Build RTL9617C ImmortalWrt
+
+on:
+  workflow_dispatch:
+    inputs:
+      device_filter:
+        description: "机型过滤正则（例如 pt1500|pt1570、pt1570-h10 或 all）"
+        required: false
+        default: "pt1500|pt1570"
+        type: string
+      repo_branch:
+        description: "crysister/rtl9617c-immortalwrt 分支（留空使用默认分支）"
+        required: false
+        default: ""
+        type: string
+      upload_release:
+        description: "编译完成后发布到 GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+      ssh_debug:
+        description: "开启 SSH 远程调试（tmate）"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+    paths:
+      - "configs/**"
+      - "diy-part1.sh"
+      - "diy-part2.sh"
+      - ".github/workflows/build.yml"
+
+env:
+  UPSTREAM_REPO: https://github.com/crysister/rtl9617c-immortalwrt.git
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout cloud-build repo
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache cmake cpio curl device-tree-compiler ecj fastjar flex \
+            gawk gettext git gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs \
+            msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip \
+            python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto \
+            xxd zlib1g-dev zstd
+
+      - name: Clone upstream crysister/rtl9617c-immortalwrt
+        working-directory: ${{ github.workspace }}
+        run: |
+          BRANCH_ARG=""
+          if [ -n "${{ github.event.inputs.repo_branch }}" ]; then
+            BRANCH_ARG="-b ${{ github.event.inputs.repo_branch }}"
+          fi
+          git clone --depth=1 $BRANCH_ARG "$UPSTREAM_REPO" openwrt
+          cd openwrt
+          echo "UPSTREAM_COMMIT=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
+          echo "UPSTREAM_BRANCH=$(git rev-parse --abbrev-ref HEAD)" >> $GITHUB_ENV
+
+      - name: Run diy-part1.sh (before feeds update)
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          chmod +x "${{ github.workspace }}/diy-part1.sh"
+          "${{ github.workspace }}/diy-part1.sh"
+
+      - name: Update and install feeds
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          if [ -f ./feeds/rtl9617c/apply-luci-patches.sh ]; then
+            chmod +x ./feeds/rtl9617c/apply-luci-patches.sh
+            ./feeds/rtl9617c/apply-luci-patches.sh
+          fi
+
+      - name: Run diy-part2.sh (after feeds install)
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          chmod +x "${{ github.workspace }}/diy-part2.sh"
+          "${{ github.workspace }}/diy-part2.sh"
+
+      - name: Generate .config (auto-detect RTL9617C target & PT1500/PT1570 profiles)
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          FILTER="${{ github.event.inputs.device_filter }}"
+          [ -z "$FILTER" ] && FILTER="pt1500|pt1570"
+
+          # 生成目标元数据信息以准确识别 Target / Subtarget / Profile 名称
+          make targetinfo
+
+          python3 - "$FILTER" "${{ github.workspace }}/configs/common.config" << 'PYEOF'
+          import re
+          import subprocess
+          import sys
+
+          device_filter = sys.argv[1].strip()
+          common_cfg_path = sys.argv[2]
+
+          # 读取 targetinfo 解析 Target-Profile
+          res = subprocess.run(["./scripts/target-metadata.pl", "target_metadata"], capture_output=True, text=True)
+          # 直接从 tmp/.targetinfo 解析更稳妥
+          with open("tmp/.targetinfo", "r", encoding="utf-8", errors="ignore") as f:
+              ti = f.read()
+
+          targets = re.findall(r"^Target:\s*(\S+)", ti, re.M)
+          profiles = re.findall(r"^Target-Profile:\s*(DEVICE_\S+)", ti, re.M)
+
+          print("Detected Targets:", targets)
+          print("Total Profiles:", len(profiles))
+
+          # 选择 rtl9617c / realtek / taurus 目标
+          chosen_target = None
+          for t in targets:
+              if any(k in t.lower() for k in ["rtl9617", "taurus", "realtek"]):
+                  chosen_target = t
+                  break
+          if not chosen_target and targets:
+              chosen_target = targets[0]
+
+          if not chosen_target:
+              sys.exit("ERROR: No target found in tmp/.targetinfo")
+
+          parts = chosen_target.split("/")
+          target_name = parts[0]
+          subtarget_name = parts[1] if len(parts) > 1 else "generic"
+
+          if device_filter.lower() == "all":
+              matched = profiles
+          else:
+              pat = re.compile(device_filter, re.I)
+              matched = [p for p in profiles if pat.search(p)]
+
+          if not matched:
+              print("WARNING: No profile matched filter, falling back to all profiles.")
+              matched = profiles
+
+          print(f"Chosen Target: {target_name}/{subtarget_name}")
+          print("Matched Profiles:", matched)
+
+          lines = [
+              f"CONFIG_TARGET_{target_name}=y",
+              f"CONFIG_TARGET_{target_name}_{subtarget_name}=y",
+          ]
+          if len(matched) > 1:
+              lines.append("CONFIG_TARGET_MULTI_PROFILE=y")
+              lines.append("CONFIG_TARGET_PER_DEVICE_ROOTFS=y")
+              for p in matched:
+                  lines.append(f"CONFIG_TARGET_DEVICE_{target_name}_{subtarget_name}_{p}=y")
+                  lines.append(f"CONFIG_TARGET_DEVICE_PACKAGES_{target_name}_{subtarget_name}_{p}=\"\"")
+          elif len(matched) == 1:
+              lines.append(f"CONFIG_TARGET_{target_name}_{subtarget_name}_{matched[0]}=y")
+
+          with open(common_cfg_path, "r", encoding="utf-8") as cf:
+              common_cfg = cf.read()
+
+          with open(".config", "w", encoding="utf-8") as out:
+              out.write("\n".join(lines) + "\n\n" + common_cfg + "\n")
+          PYEOF
+
+          make defconfig
+          echo "=== Final Target & Device lines in .config ==="
+          grep -E "^CONFIG_TARGET_" .config | head -n 40
+
+      - name: Setup tmate for SSH debug (optional)
+        if: ${{ github.event.inputs.ssh_debug == true }}
+        uses: mxschmitt/action-tmate@v3
+        with:
+          limit-access-to-actor: true
+
+      - name: Download packages
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          echo "Building with $(nproc) threads..."
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Organize output files
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          mkdir -p "${{ github.workspace }}/output"
+          find bin/targets -type f \( -name "*.itb" -o -name "*.bin" -o -name "*.img*" -o -name "sha256sums" \) -exec cp -v {} "${{ github.workspace }}/output/" \;
+          ls -lh "${{ github.workspace }}/output"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtl9617c-immortalwrt-${{ env.UPSTREAM_COMMIT }}
+          path: ${{ github.workspace }}/output/*
+          retention-days: 14
+
+      - name: Upload to GitHub Releases
+        if: ${{ github.event.inputs.upload_release == true || github.event_name == 'push' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ env.UPSTREAM_COMMIT }}-${{ github.run_number }}
+          name: RTL9617C ImmortalWrt (${{ env.UPSTREAM_COMMIT }})
+          body: |
+            - Upstream: `crysister/rtl9617c-immortalwrt` (`${{ env.UPSTREAM_BRANCH }}` @ `${{ env.UPSTREAM_COMMIT }}`)
+            - Filter: `${{ github.event.inputs.device_filter || 'pt1500|pt1570' }}`
+            - Built with ZWRT-aligned packages (`configs/common.config`)
+          files: ${{ github.workspace }}/output/*
