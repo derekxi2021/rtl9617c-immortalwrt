@@ -1,22 +1,59 @@
 #!/bin/bash
 #===============================================================================
 # Description: Diy script 2 (After Update & Install feeds)
-# Executed after `./scripts/feeds install -a` and `apply-luci-patches.sh`
+# 对齐 derekxi2021/ponwrt (diy.sh) 的去遮挡、编译优化与插件集成
 #===============================================================================
+set -euo pipefail
 
-# 1. 修改默认后台管理 IP（按需修改，默认 192.168.1.1）
-# sed -i 's/192.168.1.1/192.168.6.1/g' package/base-files/files/bin/config_generate
+say() { echo ">>> $*"; }
+warn() { echo ">>> [警告] $*"; }
 
-# 2. 修改默认主机名
-sed -i "s/hostname='ImmortalWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
-sed -i "s/hostname='OpenWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
+# 1. 删掉 luci feed 自带的旧版 passwall2 / passwall，防止遮挡 passwall2 feed
+say "Removing shadowed passwall copies from luci feed..."
+rm -rf feeds/luci/applications/luci-app-passwall2 feeds/luci/applications/luci-app-passwall
+rm -rf package/feeds/luci/luci-app-passwall2 package/feeds/luci/luci-app-passwall
 
-# 3. 设置默认 LuCI 主题为 luci-theme-design（对齐 ZWRT 默认主题）
-if [ -d feeds/luci/themes/luci-theme-design ] || [ -d package/feeds/luci/luci-theme-design ]; then
-  sed -i 's/luci-theme-bootstrap/luci-theme-design/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
-  sed -i 's/luci-theme-bootstrap/luci-theme-design/g' feeds/luci/collections/luci-light/Makefile 2>/dev/null || true
+# 2. 删掉 packages feed 的旧 xray-core / sing-box / v2ray-geodata，让 passwall_packages 版透出来
+say "Removing shadowed xray-core, sing-box, v2ray-geodata from packages feed..."
+rm -rf feeds/packages/net/xray-core package/feeds/packages/xray-core
+rm -rf feeds/packages/net/sing-box package/feeds/packages/sing-box
+rm -rf feeds/packages/net/v2ray-geodata package/feeds/packages/v2ray-geodata
+
+# 重装 passwall2 与 passwall_packages 确保软链接指向新版
+./scripts/feeds install -a -p passwall_packages
+./scripts/feeds install -a -p passwall2
+
+# 再次清理可能复活的旧副本
+rm -rf package/feeds/luci/luci-app-passwall2 package/feeds/luci/luci-app-passwall
+rm -rf package/feeds/packages/xray-core package/feeds/packages/sing-box package/feeds/packages/v2ray-geodata
+
+# 3. sing-box Go 编译内存保护（防止 GitHub Actions 容器 OOM）
+SB_MK="feeds/passwall_packages/sing-box/Makefile"
+if [ -f "$SB_MK" ]; then
+  sed -i 's/PKG_BUILD_PARALLEL:=1/PKG_BUILD_PARALLEL:=0/' "$SB_MK"
+  sed -i 's/^GO_PKG_BUILD_VARS :=/GO_PKG_BUILD_VARS := GOGC=50 /' "$SB_MK" 2>/dev/null || true
+  say "sing-box Makefile patched (GOGC=50)."
 fi
 
-# 4. 调整默认时区为 Asia/Shanghai（若未设置）
+# 4. 集成温度监控插件 luci-app-temp-status
+say "Cloning luci-app-temp-status..."
+if [ ! -d "package/luci-app-temp-status" ]; then
+  git clone --depth 1 https://github.com/gSpotx2f/luci-app-temp-status.git package/luci-app-temp-status
+fi
+
+# 5. 默认主题设为 Argon（对齐 ponwrt an7581.config）
+if [ -d feeds/luci/themes/luci-theme-argon ] || [ -d package/feeds/luci/luci-theme-argon ]; then
+  sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
+  sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci-light/Makefile 2>/dev/null || true
+fi
+
+# 6. 默认主机名与时区
+sed -i "s/hostname='ImmortalWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
+sed -i "s/hostname='OpenWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
 sed -i "s/timezone='UTC'/timezone='CST-8'/g" package/base-files/files/bin/config_generate
 sed -i "s/zonename='UTC'/zonename='Asia\/Shanghai'/g" package/base-files/files/bin/config_generate
+
+# 如需修改默认网关 IP，取消下行注释：
+# sed -i 's/192.168.1.1/192.168.6.1/g' package/base-files/files/bin/config_generate
+
+say "diy-part2.sh completed."

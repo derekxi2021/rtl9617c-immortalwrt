@@ -38,7 +38,8 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
     permissions:
       contents: write
 
@@ -53,17 +54,21 @@ jobs:
           df -h
 
       - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
-          sudo apt-get -y install ack antlr3 asciidoc autoconf automake autopoint binutils bison \
-            build-essential bzip2 ccache cmake cpio curl device-tree-compiler ecj fastjar flex \
-            gawk gettext git gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 \
-            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
-            libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs \
-            msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip \
-            python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync scons \
-            squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto \
-            xxd zlib1g-dev zstd
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            ecj fastjar flex gawk gettext git g++-multilib gcc-multilib gperf \
+            haveged help2man intltool libelf-dev libglib2.0-dev libgmp3-dev \
+            libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev lld llvm ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply \
+            python3-docutils python3-pyelftools qemu-utils re2c rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim \
+            wget xmlto xxd zlib1g-dev zstd
 
       - name: Clone upstream crysister/rtl9617c-immortalwrt
         working-directory: ${{ github.workspace }}
@@ -90,7 +95,20 @@ jobs:
           ./scripts/feeds install -a
           if [ -f ./feeds/rtl9617c/apply-luci-patches.sh ]; then
             chmod +x ./feeds/rtl9617c/apply-luci-patches.sh
-            ./feeds/rtl9617c/apply-luci-patches.sh
+            if ! ./feeds/rtl9617c/apply-luci-patches.sh; then
+              echo ">>> [警告] apply-luci-patches.sh 严格应用失败，尝试逐个宽松应用可选补丁..."
+              for p in ./feeds/rtl9617c/luci-app-rtl9617c-pon/feed-patches/*.patch; do
+                [ -f "$p" ] || continue
+                git -C ./feeds/luci apply --reverse --check "$p" 2>/dev/null && continue
+                if git -C ./feeds/luci apply "$p" 2>/dev/null; then
+                  echo "applied: $(basename "$p")"
+                elif patch -d ./feeds/luci -p1 --forward --fuzz=3 -r /dev/null < "$p" 2>/dev/null; then
+                  echo "applied with fuzz: $(basename "$p")"
+                else
+                  echo ">>> [跳过] $(basename "$p") 与最新 immortalwrt/luci 存在冲突（可选补丁，不影响编译）"
+                fi
+              done
+            fi
           fi
 
       - name: Run diy-part2.sh (after feeds install)
@@ -99,26 +117,31 @@ jobs:
           chmod +x "${{ github.workspace }}/diy-part2.sh"
           "${{ github.workspace }}/diy-part2.sh"
 
+      - name: Verify geodata & passwall2 sources
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          if [ -d feeds/packages/net/v2ray-geodata ]; then
+            echo ">>> [警告] packages feed 的旧版 v2ray-geodata 仍然存在！"
+          else
+            echo ">>> packages feed 旧版 v2ray-geodata 已移除（去遮挡成功）"
+          fi
+          find package/feeds -name "v2ray-geodata" -o -name "xray-core" -o -name "sing-box" || true
+
       - name: Generate .config (auto-detect RTL9617C target & PT1500/PT1570 profiles)
         working-directory: ${{ github.workspace }}/openwrt
         run: |
           FILTER="${{ github.event.inputs.device_filter }}"
           [ -z "$FILTER" ] && FILTER="pt1500|pt1570"
 
-          # 生成目标元数据信息以准确识别 Target / Subtarget / Profile 名称
           make targetinfo
 
           python3 - "$FILTER" "${{ github.workspace }}/configs/common.config" << 'PYEOF'
           import re
-          import subprocess
           import sys
 
           device_filter = sys.argv[1].strip()
           common_cfg_path = sys.argv[2]
 
-          # 读取 targetinfo 解析 Target-Profile
-          res = subprocess.run(["./scripts/target-metadata.pl", "target_metadata"], capture_output=True, text=True)
-          # 直接从 tmp/.targetinfo 解析更稳妥
           with open("tmp/.targetinfo", "r", encoding="utf-8", errors="ignore") as f:
               ti = f.read()
 
@@ -128,7 +151,6 @@ jobs:
           print("Detected Targets:", targets)
           print("Total Profiles:", len(profiles))
 
-          # 选择 rtl9617c / realtek / taurus 目标
           chosen_target = None
           for t in targets:
               if any(k in t.lower() for k in ["rtl9617", "taurus", "realtek"]):
@@ -181,6 +203,13 @@ jobs:
           echo "=== Final Target & Device lines in .config ==="
           grep -E "^CONFIG_TARGET_" .config | head -n 40
 
+      - name: Setup ccache
+        run: |
+          mkdir -p /home/runner/.ccache
+          ccache -M 5G
+          ccache -o compression=true
+          ccache -s || true
+
       - name: Setup tmate for SSH debug (optional)
         if: ${{ github.event.inputs.ssh_debug == true }}
         uses: mxschmitt/action-tmate@v3
@@ -196,9 +225,11 @@ jobs:
 
       - name: Compile firmware
         working-directory: ${{ github.workspace }}/openwrt
+        env:
+          CCACHE_DIR: /home/runner/.ccache
         run: |
           echo "Building with $(nproc) threads..."
-          make -j$(nproc) || make -j1 V=s
+          make -j$(nproc) BUILD_LOG=1 || make -j1 V=s
 
       - name: Organize output files
         working-directory: ${{ github.workspace }}/openwrt
@@ -223,5 +254,5 @@ jobs:
           body: |
             - Upstream: `crysister/rtl9617c-immortalwrt` (`${{ env.UPSTREAM_BRANCH }}` @ `${{ env.UPSTREAM_COMMIT }}`)
             - Filter: `${{ github.event.inputs.device_filter || 'pt1500|pt1570' }}`
-            - Built with ZWRT-aligned packages (`configs/common.config`)
+            - Aligned with `derekxi2021/ponwrt` (`jzhou-release` package set)
           files: ${{ github.workspace }}/output/*

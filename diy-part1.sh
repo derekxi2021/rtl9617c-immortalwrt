@@ -1,14 +1,14 @@
 #!/bin/bash
 #===============================================================================
 # Description: Diy script 1 (Before Update feeds)
-# Executed before `./scripts/feeds update -a`
+# 对齐 derekxi2021/ponwrt (jzhou-release) 的 passwall2 / passwall_packages 源
 #===============================================================================
+set -euo pipefail
 
-# 如需额外第三方插件源，取消下面对应行的注释即可：
+if ! grep -q "openwrt-passwall-packages" feeds.conf.default; then
+  sed -i '1i src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git' feeds.conf.default
+fi
 
-# 添加 Passwall 源
-# echo "src-git passwall_packages https://github.com/xiaorouji/openwrt-passwall-packages.git;main" >> feeds.conf.default
-# echo "src-git passwall https://github.com/xiaorouji/openwrt-passwall.git;main" >> feeds.conf.default
-
-# 添加 OpenClash 源
-# echo "src-git openclash https://github.com/vernesong/OpenClash.git;master" >> feeds.conf.default
+if ! grep -q "openwrt-passwall2" feeds.conf.default; then
+  sed -i '1i src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git' feeds.conf.default
+fi
