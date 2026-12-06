@@ -162,9 +162,14 @@ jobs:
 
           chosen_target = None
           for t in target_profiles:
-              if "rtl9617c" in t.lower():
+              if "rtl9617c/" in t.lower():
                   chosen_target = t
                   break
+          if not chosen_target:
+              for t in target_profiles:
+                  if "rtl9617c" in t.lower() and target_profiles[t]:
+                      chosen_target = t
+                      break
 
           if not chosen_target:
               sys.exit("ERROR: Target rtl9617c not found in tmp/.targetinfo")
