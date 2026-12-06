@@ -147,22 +147,31 @@ jobs:
           with open("tmp/.targetinfo", "r", encoding="utf-8", errors="ignore") as f:
               ti = f.read()
 
-          targets = re.findall(r"^Target:\s*(\S+)", ti, re.M)
-          profiles = re.findall(r"^Target-Profile:\s*(DEVICE_\S+)", ti, re.M)
+          # 按 Target 分块解析，避免选到 realtek/rtl838x 等其他架构的 Target 或 Profile
+          blocks = re.split(r"(?=^Target:\s*)", ti, flags=re.M)
+          target_profiles = {}
+          for blk in blocks:
+              m = re.match(r"^Target:\s*(\S+)", blk)
+              if not m:
+                  continue
+              t_name = m.group(1)
+              profs = re.findall(r"^Target-Profile:\s*(DEVICE_\S+)", blk, re.M)
+              target_profiles[t_name] = profs
 
-          print("Detected Targets:", targets)
-          print("Total Profiles:", len(profiles))
+          print("Detected Targets:", list(target_profiles.keys()))
 
           chosen_target = None
-          for t in targets:
-              if any(k in t.lower() for k in ["rtl9617", "taurus", "realtek"]):
+          for t in target_profiles:
+              if "rtl9617c" in t.lower():
                   chosen_target = t
                   break
-          if not chosen_target and targets:
-              chosen_target = targets[0]
 
           if not chosen_target:
-              sys.exit("ERROR: No target found in tmp/.targetinfo")
+              sys.exit("ERROR: Target rtl9617c not found in tmp/.targetinfo")
+
+          profiles = target_profiles[chosen_target]
+          print(f"Chosen Target: {chosen_target}")
+          print("Available Profiles:", profiles)
 
           parts = chosen_target.split("/")
           target_name = parts[0]
@@ -175,10 +184,8 @@ jobs:
               matched = [p for p in profiles if pat.search(p)]
 
           if not matched:
-              print("WARNING: No profile matched filter, falling back to all profiles.")
-              matched = profiles
+              sys.exit(f"ERROR: No profile matched filter '{device_filter}' in {chosen_target}")
 
-          print(f"Chosen Target: {target_name}/{subtarget_name}")
           print("Matched Profiles:", matched)
 
           lines = [
