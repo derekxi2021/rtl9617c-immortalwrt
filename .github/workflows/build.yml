@@ -133,7 +133,9 @@ jobs:
           FILTER="${{ github.event.inputs.device_filter }}"
           [ -z "$FILTER" ] && FILTER="pt1500|pt1570"
 
-          make targetinfo
+          # 先写入最小 .config 并执行 make defconfig 以生成 tmp/.targetinfo（避免 make targetinfo 触发 menuconfig）
+          echo "CONFIG_TARGET_rtl9617c=y" > .config
+          make defconfig
 
           python3 - "$FILTER" "${{ github.workspace }}/configs/common.config" << 'PYEOF'
           import re
