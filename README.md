@@ -41,13 +41,3 @@
    * `upload_release`：是否同时发布到 GitHub Releases（默认 `true`）。
 
 ---
-
-## 推送到 GitHub
-
-```bash
-cd /Users/derekxi/.gemini/antigravity/scratch/rtl9617c-immortalwrt
-git add .
-git commit -m "feat: align packages and diy scripts with jzhou ponwrt"
-git remote add origin https://github.com/derekxi2021/rtl9617c-immortalwrt.git
-git push -u origin main
-```
