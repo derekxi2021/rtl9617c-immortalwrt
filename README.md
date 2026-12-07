@@ -59,15 +59,3 @@
 * 上游源码与硬件驱动：[`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt)、[`crysister/rtl9617c-packages`](https://github.com/crysister/rtl9617c-packages)
 * 底层架构与刷机三件套：[`lyq1996`](https://github.com/lyq1996)（`rtl9617c-openwrt`、`rtl9617c-migration-tools`、`rtl9617c-uboot`、`rtl9617c-factory`）
 * 云编译插件与配置参考：[`derekxi2021/ponwrt`](https://github.com/derekxi2021/ponwrt)
-
----
-
-## 推送到 GitHub
-
-```bash
-cd /Users/derekxi/.gemini/antigravity/scratch/rtl9617c-immortalwrt
-git add .
-git commit -m "feat: align packages and diy scripts with jzhou ponwrt"
-git remote add origin https://github.com/derekxi2021/rtl9617c-immortalwrt.git
-git push -u origin main
-```
