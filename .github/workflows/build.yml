@@ -210,7 +210,6 @@ jobs:
               lines.append("CONFIG_TARGET_PER_DEVICE_ROOTFS=y")
               for p in matched:
                   lines.append(f"CONFIG_TARGET_DEVICE_{target_name}_{subtarget_name}_{p}=y")
-                  lines.append(f"CONFIG_TARGET_DEVICE_PACKAGES_{target_name}_{subtarget_name}_{p}=\"\"")
           elif len(matched) == 1:
               lines.append(f"CONFIG_TARGET_{target_name}_{subtarget_name}_{matched[0]}=y")
 
