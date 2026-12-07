@@ -70,6 +70,14 @@ jobs:
             squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim \
             wget xmlto xxd zlib1g-dev zstd
 
+      - name: Setup Rust target (aarch64-unknown-linux-musl)
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          fi
+          rustup target add aarch64-unknown-linux-musl
+
       - name: Clone upstream crysister/rtl9617c-immortalwrt
         working-directory: ${{ github.workspace }}
         run: |
