@@ -13,6 +13,10 @@
 ├── .github/workflows/build.yml   # GitHub Actions 云编译工作流
 ├── configs/
 │   └── common.config             # 对齐 jzhou-release 的通用功能与插件配置
+├── docs/
+│   └── FLASHING.md               # PT1500 / PT1570 免拆刷机教程（含出处与合规声明）
+├── scripts/
+│   └── download-flash-tools.sh   # 从 lyq1996 官方 Releases 拉取刷机工具的辅助脚本
 ├── diy-part1.sh                  # feeds 更新前：注入 passwall2 / passwall_packages 源
 ├── diy-part2.sh                  # feeds 安装后：去遮挡、sing-box 内存保护、temp-status、Argon 主题
 └── README.md
@@ -39,6 +43,22 @@
    * `device_filter`：要编译的机型关键字，默认 `pt1500|pt1570`（一次编出 PT1500 和 PT1570 系列；也可单独填 `pt1570-h10` 或 `all`）。
    * `repo_branch`：上游分支，留空则自动使用 `crysister/rtl9617c-immortalwrt` 的默认分支。
    * `upload_release`：是否同时发布到 GitHub Releases（默认 `true`）。
+
+---
+
+## 刷机教程与工具
+
+请查看 **[docs/FLASHING.md](docs/FLASHING.md)**（支持 PT1500-H10 / H01、PT1570-H10-CU）。
+
+* 为遵守开源协议与版权合规，本仓库**不直接托管第三方二进制文件**；可通过 `./scripts/download-flash-tools.sh` 一键从原作者 `lyq1996` 官方 GitHub Releases 拉取最新三件套。
+
+---
+
+## 致谢与出处
+
+* 上游源码与硬件驱动：[`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt)、[`crysister/rtl9617c-packages`](https://github.com/crysister/rtl9617c-packages)
+* 底层架构与刷机三件套：[`lyq1996`](https://github.com/lyq1996)（`rtl9617c-openwrt`、`rtl9617c-migration-tools`、`rtl9617c-uboot`、`rtl9617c-factory`）
+* 云编译插件与配置参考：[`derekxi2021/ponwrt`](https://github.com/derekxi2021/ponwrt)
 
 ---
 
