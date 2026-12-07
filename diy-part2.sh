@@ -47,7 +47,15 @@ if [ -d feeds/luci/themes/luci-theme-argon ] || [ -d package/feeds/luci/luci-the
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci-light/Makefile 2>/dev/null || true
 fi
 
-# 6. 默认主机名与时区
+# 6. 修复上游 target/linux/rtl9617c/image/Makefile 中 apk 包名不匹配问题
+# （immortalwrt/packages 中实际包名为 mtr-nojson 和 conntrack，而非 mtr / conntrack-tools）
+IMG_MK="target/linux/rtl9617c/image/Makefile"
+if [ -f "$IMG_MK" ]; then
+  sed -i 's/ mtr / mtr-nojson /g; s/ conntrack-tools/ conntrack/g' "$IMG_MK"
+  say "Patched rtl9617c image/Makefile (mtr -> mtr-nojson, conntrack-tools -> conntrack)."
+fi
+
+# 7. 默认主机名与时区
 sed -i "s/hostname='ImmortalWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
 sed -i "s/hostname='OpenWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
 sed -i "s/timezone='UTC'/timezone='CST-8'/g" package/base-files/files/bin/config_generate
