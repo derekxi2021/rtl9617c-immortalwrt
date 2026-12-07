@@ -1,0 +1,39 @@
+{
+  "board": "tianyi-tyfca1-2p5g-v1.0.4",
+  "board_id": "TYFCA1-2P5G V1.0.4",
+  "created_utc": "2026-12-06T13:47:39+00:00",
+  "stock": {
+    "file": "/home/runner/work/rtl9617c-uboot/rtl9617c-uboot/tools/release/stocks/tianyi-tyfca1-2p5g-v1.0.4/stock-mtd0.bin",
+    "sha256": "6854f82d8e930c0747686cc3ecee19f944b401e4b6cf881b2e97c517a47befd5"
+  },
+  "bl33": {
+    "file": "/home/runner/work/rtl9617c-uboot/rtl9617c-uboot/output/tianyi-tyfca1-2p5g-v1.0.4/bl33.bin",
+    "size": 234080,
+    "sha256": "b26dfaf1465a18fbe183396cdcd7018912576a37dfba2bd860aa3d7ce94c5a4e",
+    "budget": 466646
+  },
+  "payloads": {
+    "bl2": "b04b7abaad152f5708d8aff216a0765b5bef4f726beeda1c5f199376c8434934",
+    "bl31": "1f6444e2244fd19af655132aaaa1758a81798dd5c851fbe46e85567f915c7db9",
+    "bl33": "b26dfaf1465a18fbe183396cdcd7018912576a37dfba2bd860aa3d7ce94c5a4e"
+  },
+  "certificates": {
+    "trusted_key_cert": "02e1fcd20b78025c5d030b389c9efbaa2534c5490570db5eb3da16d6b6ae6800",
+    "soc_fw_key_cert": "bd002350e80e11d94e5f8856e92c0e7ca3d8925a36d5569727c605d2432c79dd",
+    "nt_fw_key_cert": "d547f1022bbc204db8eee05fbd7ef95078127688f61fdc2ecbb16b7700e2dfb0",
+    "tb_fw_cert": "810cacd2008e6dd4edb45570d775514b3207b2eff5070e9e76dac93cfa4ea616",
+    "soc_fw_cert": "640a0d526f8901ee38e7fa069423462a54fd511317261e7e17877e3fce91b199",
+    "nt_fw_cert": "ed0797150424d4bfc303c72d7c15a5415f2e191a5675b744400e862a033fbe71"
+  },
+  "outputs": {
+    "boot": {
+      "file": "/home/runner/work/rtl9617c-uboot/rtl9617c-uboot/output/tianyi-tyfca1-2p5g-v1.0.4/tianyi-tyfca1-2p5g-v1.0.4.boot.bin",
+      "sha256": "37bf55b253bdb3c9dedb1b80aef7079e16eadfb230d04b11b967595465a76860"
+    },
+    "fip": {
+      "file": "/home/runner/work/rtl9617c-uboot/rtl9617c-uboot/output/tianyi-tyfca1-2p5g-v1.0.4/tianyi-tyfca1-2p5g-v1.0.4.fip.bin",
+      "sha256": "6abb68281751333e6e46e8821d0bd04a58d19454c938e8d0b6d2064827358af2",
+      "note": "image[0x40000:0x100000]"
+    }
+  }
+}

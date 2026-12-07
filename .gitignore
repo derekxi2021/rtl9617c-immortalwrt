@@ -1,6 +1,5 @@
 output/
 openwrt/
-tools/
 *.log
 *.bak
 .DS_Store

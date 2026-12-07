@@ -1,0 +1,39 @@
+{
+  "board": "youhua-pt1570-h10-ct-2p5g",
+  "board_id": "PT1570-H10-CT-2P5G",
+  "created_utc": "2026-12-06T13:50:30+00:00",
+  "stock": {
+    "file": "/home/runner/work/rtl9617c-uboot/rtl9617c-uboot/tools/release/stocks/youhua-pt1570-h10-ct-2p5g/stock-mtd0.bin",
+    "sha256": "8423ceffb250cc548c4bb132fd68c7456aab51e434afd2d42f3feada605db0c1"
+  },
+  "bl33": {
+    "file": "/home/runner/work/rtl9617c-uboot/rtl9617c-uboot/output/youhua-pt1570-h10-ct-2p5g/bl33.bin",
+    "size": 233872,
+    "sha256": "4619f3ebe0803bf91c2ba6b0a3b746ab3bfb74e175f6326fc6e715a73af277c0",
+    "budget": 459937
+  },
+  "payloads": {
+    "bl2": "ef55fb47e7b0b2a4c6118880395feebf5c72835257369fdc3dcf2eef1f2fdbcb",
+    "bl31": "94d2b5fb6e81a0026bf6428ea55b953c0b28861d8673df02f28f8dbd1ae9642c",
+    "bl33": "4619f3ebe0803bf91c2ba6b0a3b746ab3bfb74e175f6326fc6e715a73af277c0"
+  },
+  "certificates": {
+    "trusted_key_cert": "848517f2c1a50cf32ac2d90a163dae3d89e4427cb2ac66c8a6ed4b36db72fde7",
+    "soc_fw_key_cert": "3971e06a6563f1d558a82ab4a36931893a19ea599acb3feb6ba84dcdbf00a81a",
+    "nt_fw_key_cert": "696eac863bb1502329aef760d4254ce75b620375f72ba40078e90795c69b1ff2",
+    "tb_fw_cert": "f139b753b74370e29d163d20e38fa1dec45c67a50a27a4d49821a75d4b3a7db6",
+    "soc_fw_cert": "eae6c1e86bb735adb4191b47f913efaeb8c6f522c103676c4c76939e3ea0e198",
+    "nt_fw_cert": "97e29332a98302229d59cab011318e8b23619c1f36068f45e499c7f44a61080b"
+  },
+  "outputs": {
+    "boot": {
+      "file": "/home/runner/work/rtl9617c-uboot/rtl9617c-uboot/output/youhua-pt1570-h10-ct-2p5g/youhua-pt1570-h10-ct-2p5g.boot.bin",
+      "sha256": "19842b1331be97bc83edbbf89b149e4f94a8c4f44d0884153d96291fc3b0715a"
+    },
+    "fip": {
+      "file": "/home/runner/work/rtl9617c-uboot/rtl9617c-uboot/output/youhua-pt1570-h10-ct-2p5g/youhua-pt1570-h10-ct-2p5g.fip.bin",
+      "sha256": "dcab43e2d103a551c5bd3e7f61eb6682eed031a480ca954a0e42e9d85f0a151f",
+      "note": "image[0x40000:0x100000]"
+    }
+  }
+}

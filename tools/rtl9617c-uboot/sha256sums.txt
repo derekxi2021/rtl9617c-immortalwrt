@@ -1,0 +1,3 @@
+c6cd777500d8fd9e031ce7dca528bcf6f9d34706f0120c987731ca52eb1c8f03  ./tianyi-tyfza1-4ge-v1.0.4.boot.bin
+aad8938633c58366f1ca9923dc419a737d1551f0716075448c604472d5f8cb02  ./tianyi-tyfza1-4ge-v1.0.4.fip.bin
+4b69f1a6bf6c72082e67247421fbde72eafc2ba0f8aefe682712e0e5ead2ff45  ./tianyi-tyfza1-4ge-v1.0.4.manifest.json
