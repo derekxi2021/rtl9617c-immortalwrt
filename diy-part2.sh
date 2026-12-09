@@ -47,7 +47,7 @@ if [ -d feeds/luci/themes/luci-theme-argon ] || [ -d package/feeds/luci/luci-the
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci-light/Makefile 2>/dev/null || true
 fi
 
-# 6. 在概览「系统」卡片第一屏直接显示 CPU 温度（复用 luci.temp-status ubus 接口）
+# 6. 在概览「系统」卡片第一屏自动显示所有可用温度（CPU + 按硬件自动识别 Wi-Fi 等传感器）
 SYS_JS="feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js"
 if [ -f "$SYS_JS" ] && ! grep -q "luci.temp-status" "$SYS_JS"; then
   python3 - "$SYS_JS" << 'PYEOF'
@@ -56,11 +56,27 @@ p = sys.argv[1]
 s = open(p, "r", encoding="utf-8").read()
 s = s.replace("var callTempInfo = rpc.declare({", "const callTempStatus = rpc.declare({ object: 'luci.temp-status', method: 'getTempStatus' });\nvar callTempInfo = rpc.declare({", 1)
 s = s.replace("uci.load('system')", "uci.load('system'), L.resolveDefault(callTempStatus(), {})", 1)
-s = s.replace("if (tempinfo.tempinfo) {", "const _ts = (data[9] && data[9]['1'] && data[9]['1'][0] && data[9]['1'][0].sources && data[9]['1'][0].sources[0]) ? ('CPU: ' + (Number(data[9]['1'][0].sources[0].temp) / 1000).toFixed(1) + '°C') : '';\n\t\tconst _t = tempinfo.tempinfo || _ts;\n\t\tif (_t) {", 1)
+temp_logic = """const _parts = [];
+		if (data[9] && typeof data[9] === 'object') {
+			Object.keys(data[9]).sort().forEach(function(k) {
+				const list = data[9][k];
+				if (!Array.isArray(list)) return;
+				list.forEach(function(item) {
+					if (!item || !Array.isArray(item.sources) || !item.sources.length) return;
+					const raw = item.sources[0].temp;
+					if (raw == null) return;
+					const name = (item.title === 'cpu-thermal') ? 'CPU' : (item.title || item.item || 'Sensor');
+					_parts.push(name + ': ' + (Number(raw) / 1000).toFixed(1) + '°C');
+				});
+			});
+		}
+		const _t = tempinfo.tempinfo || _parts.join(', ');
+		if (_t) {"""
+s = s.replace("if (tempinfo.tempinfo) {", temp_logic, 1)
 s = s.replace("fields.splice(7, 0, tempinfo.tempinfo);", "fields.splice(7, 0, _t);", 1)
 open(p, "w", encoding="utf-8").write(s)
 PYEOF
-  say "Patched 10_system.js for overview CPU temperature."
+  say "Patched 10_system.js for overview multi-sensor temperature."
 fi
 
 # 7. 修复上游 target/linux/rtl9617c/image/Makefile 中 apk 包名不匹配问题
