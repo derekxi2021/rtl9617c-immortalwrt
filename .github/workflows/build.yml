@@ -216,6 +216,14 @@ jobs:
           echo "=== Final Target & Device lines in .config ==="
           grep -E "^CONFIG_TARGET_" .config | head -n 40
 
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-rtl9617c-${{ github.run_id }}
+          restore-keys: |
+            ccache-rtl9617c-
+
       - name: Setup ccache
         run: |
           mkdir -p /home/runner/.ccache
