@@ -40,10 +40,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo apt-get clean
-          df -h
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 4096
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
 
       - name: Install build dependencies
         env:
@@ -227,7 +231,7 @@ jobs:
       - name: Setup ccache
         run: |
           mkdir -p /home/runner/.ccache
-          ccache -M 5G
+          ccache -M 2G
           ccache -o compression=true
           ccache -s || true
 
