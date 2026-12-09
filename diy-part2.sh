@@ -47,15 +47,16 @@ if [ -d feeds/luci/themes/luci-theme-argon ] || [ -d package/feeds/luci/luci-the
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci-light/Makefile 2>/dev/null || true
 fi
 
-# 6. 在概览「系统」卡片第一屏直接显示 CPU 温度（兼容无 getTempInfo 返回的平台）
+# 6. 在概览「系统」卡片第一屏直接显示 CPU 温度（复用 luci.temp-status ubus 接口）
 SYS_JS="feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js"
-if [ -f "$SYS_JS" ] && ! grep -q "thermal_zone0/temp" "$SYS_JS"; then
+if [ -f "$SYS_JS" ] && ! grep -q "luci.temp-status" "$SYS_JS"; then
   python3 - "$SYS_JS" << 'PYEOF'
 import sys
 p = sys.argv[1]
 s = open(p, "r", encoding="utf-8").read()
-s = s.replace("uci.load('system')", "uci.load('system'), L.resolveDefault(fs.trimmed('/sys/class/thermal/thermal_zone0/temp'), '')", 1)
-s = s.replace("if (tempinfo.tempinfo) {", "const _t = tempinfo.tempinfo || (data[9] ? ('CPU: ' + (Number(data[9]) / 1000).toFixed(1) + '°C') : '');\n\t\tif (_t) {", 1)
+s = s.replace("var callTempInfo = rpc.declare({", "const callTempStatus = rpc.declare({ object: 'luci.temp-status', method: 'getTempStatus' });\nvar callTempInfo = rpc.declare({", 1)
+s = s.replace("uci.load('system')", "uci.load('system'), L.resolveDefault(callTempStatus(), {})", 1)
+s = s.replace("if (tempinfo.tempinfo) {", "const _ts = (data[9] && data[9]['1'] && data[9]['1'][0] && data[9]['1'][0].sources && data[9]['1'][0].sources[0]) ? ('CPU: ' + (Number(data[9]['1'][0].sources[0].temp) / 1000).toFixed(1) + '°C') : '';\n\t\tconst _t = tempinfo.tempinfo || _ts;\n\t\tif (_t) {", 1)
 s = s.replace("fields.splice(7, 0, tempinfo.tempinfo);", "fields.splice(7, 0, _t);", 1)
 open(p, "w", encoding="utf-8").write(s)
 PYEOF
