@@ -259,7 +259,7 @@ jobs:
           retention-days: 14
 
       - name: Upload to GitHub Releases
-        if: ${{ github.event.inputs.upload_release == true || github.event_name == 'push' }}
+        if: ${{ inputs.upload_release == true || inputs.upload_release == 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ env.UPSTREAM_COMMIT }}-${{ github.run_number }}
