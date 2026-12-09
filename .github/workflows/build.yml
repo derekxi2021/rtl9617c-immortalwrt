@@ -23,14 +23,6 @@ on:
         required: false
         default: false
         type: boolean
-  push:
-    branches:
-      - main
-    paths:
-      - "configs/**"
-      - "diy-part1.sh"
-      - "diy-part2.sh"
-      - ".github/workflows/build.yml"
 
 env:
   UPSTREAM_REPO: https://github.com/crysister/rtl9617c-immortalwrt.git
