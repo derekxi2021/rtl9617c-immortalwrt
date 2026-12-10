@@ -252,7 +252,7 @@ jobs:
           CCACHE_DIR: /home/runner/.ccache
         run: |
           echo "Building with $(nproc) threads..."
-          make -j$(nproc) BUILD_LOG=1 || make -j1 V=s
+          make -j$(nproc) BUILD_LOG=1
 
       - name: Organize output files
         working-directory: ${{ github.workspace }}/openwrt
