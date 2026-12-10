@@ -24,7 +24,6 @@ on:
         default: false
         type: boolean
 
-# 同一时间只允许一个构建，避免多个构建同时抢磁盘
 concurrency:
   group: rtl9617c-build-${{ github.ref }}
   cancel-in-progress: false
@@ -33,14 +32,11 @@ env:
   UPSTREAM_REPO: https://github.com/crysister/rtl9617c-immortalwrt.git
   TZ: Asia/Shanghai
   CCACHE_DIR: /home/runner/.ccache
-  CCACHE_MAXSIZE: 2G
-  CCACHE_COMPRESS: "true"
-  CCACHE_COMPILERCHECK: content
 
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
+    timeout-minutes: 360
     permissions:
       contents: write
 
@@ -48,35 +44,16 @@ jobs:
       - name: Checkout cloud-build repo
         uses: actions/checkout@v4
 
-      # ubuntu-24.04 托管 runner 的根分区实际只有 72G（有时 145G），
-      # 镜像本体就占 ~30G。这里把预装但编译用不到的工具链全部删掉，
-      # 通常能多释放 8~15G，否则 target/install 造镜像时必然爆盘。
       - name: Free up disk space
         run: |
-          echo "=== 清理前 ==="
-          df -h /; df -i /
-
-          sudo rm -rf \
-            /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /opt/hostedtoolcache \
-            /usr/local/share/boost /usr/local/share/chromium \
-            /usr/local/lib/node_modules /usr/local/.ghcup \
-            /usr/share/swift /usr/lib/jvm /usr/local/aws-sam-cli \
-            /opt/microsoft /usr/local/share/powershell /opt/az \
-            /usr/local/go /usr/share/miniconda /opt/conda \
-            /opt/google/chrome /var/lib/docker /var/lib/containerd || true
-
-          sudo apt-get clean
-          sudo apt-get autoclean -y || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache /usr/local/share/boost /usr/local/share/chromium \
+            /usr/local/lib/node_modules /usr/local/.ghcup /usr/share/swift \
+            /usr/lib/jvm /usr/local/aws-sam-cli /opt/microsoft \
+            /usr/local/share/powershell /opt/az /usr/local/go || true
           sudo docker system prune -af --volumes || true
-
-          echo "=== 根分区占用 TOP ==="
-          sudo du -xhd1 / 2>/dev/null | sort -h | tail -12 || true
-
-          echo "=== 清理后磁盘 ==="
-          df -h /
-          echo "=== 清理后 inode（inode 耗尽也会报 No space left on device）==="
-          df -i /
+          sudo apt-get clean
+          df -h
 
       - name: Install build dependencies
         env:
@@ -94,7 +71,6 @@ jobs:
             python3-docutils python3-pyelftools qemu-utils re2c rsync scons \
             squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim \
             wget xmlto xxd zlib1g-dev zstd
-          sudo apt-get clean
 
       - name: Setup Rust target (aarch64-unknown-linux-musl)
         run: |
@@ -249,29 +225,24 @@ jobs:
           echo "=== Final Target & Device lines in .config ==="
           grep -E "^CONFIG_TARGET_" .config | head -n 40
 
-      # ------------------------------------------------------------------
-      # ccache：固定 key + 增量保存，真正实现跨 run 复用（旧写法 key 带 run_id，
-      # 每次都是一份全新的 2G cache，等于永远冷启动）
-      # ------------------------------------------------------------------
       - name: Restore ccache
-        id: ccache-restore
         uses: actions/cache/restore@v4
         with:
           path: /home/runner/.ccache
           key: ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-${{ github.event.inputs.repo_branch || 'default' }}
           restore-keys: |
-            ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-
             ccache-rtl9617c-
 
       - name: Setup ccache
         run: |
           mkdir -p "$CCACHE_DIR"
-          ccache --max-size="$CCACHE_MAXSIZE"
-          ccache -o compression=true
+          # OpenWrt 在 CONFIG_CCACHE_DIR 为空时会用 <源码目录>/.ccache，
+          # 这里把两者指向同一个目录，无论走哪条路径都能命中同一份缓存
+          ln -sfn "$CCACHE_DIR" "${{ github.workspace }}/openwrt/.ccache"
+          ccache --max-size=3G
           ccache -o compiler_check=content
           ccache --zero-stats
-          ccache -p | head -n 20
-          du -sh "$CCACHE_DIR" || true
+          ccache -s
 
       - name: Setup tmate for SSH debug (optional)
         if: ${{ github.event.inputs.ssh_debug == true }}
@@ -281,60 +252,22 @@ jobs:
 
       - name: Download packages
         working-directory: ${{ github.workspace }}/openwrt
-        timeout-minutes: 40
         run: |
-          make download -j8 IGNORE_ERRORS=1 || true
-          # 只清理 0 字节/明显损坏的小文件，不要误删正常的小 patch
-          find dl -size 0 -exec rm -f {} \;
-          echo "=== dl 占用 ==="; du -sh dl
-          df -h /
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
 
-      # ------------------------------------------------------------------
-      # 把 make world 拆成若干阶段：一旦某个阶段卡住/爆盘，能在日志里立刻定位，
-      # 而不是整段 compile 黑箱跑 4~5 小时。
-      # ------------------------------------------------------------------
-      - name: Compile step 1/6 - host tools
+      - name: Compile firmware
         working-directory: ${{ github.workspace }}/openwrt
-        timeout-minutes: 45
         env:
           CCACHE_DIR: /home/runner/.ccache
         run: |
           echo "Building with $(nproc) threads..."
-          make -j$(nproc) BUILD_LOG=1 tools/install
-          df -h /
+          make -j$(nproc) BUILD_LOG=1
+          echo "=== ccache 统计 ==="
+          ccache -s
 
-      - name: Compile step 2/6 - toolchain (gcc/binutils/musl)
-        working-directory: ${{ github.workspace }}/openwrt
-        timeout-minutes: 90
-        env:
-          CCACHE_DIR: /home/runner/.ccache
-        run: |
-          make -j$(nproc) BUILD_LOG=1 toolchain/install
-          ccache -s || true
-          df -h /
-
-      - name: Compile step 3/6 - linux kernel & target
-        working-directory: ${{ github.workspace }}/openwrt
-        timeout-minutes: 80
-        env:
-          CCACHE_DIR: /home/runner/.ccache
-        run: |
-          make -j$(nproc) BUILD_LOG=1 target/compile
-          df -h /
-
-      - name: Compile step 4/6 - packages
-        working-directory: ${{ github.workspace }}/openwrt
-        timeout-minutes: 120
-        env:
-          CCACHE_DIR: /home/runner/.ccache
-        run: |
-          make -j$(nproc) BUILD_LOG=1 package/compile
-          ccache -s || true
-          df -h /
-
-      # 4 个机型的 rootfs/镜像还要 8~12G，而 packages 编译完只剩 7G 左右。
-      # 先把 ccache 落盘（保住下次的增量编译），再删掉对造镜像没有用的大块中间产物。
-      - name: Save ccache (before pruning)
+      - name: Save ccache
         if: always()
         continue-on-error: true
         uses: actions/cache/save@v4
@@ -342,74 +275,17 @@ jobs:
           path: /home/runner/.ccache
           key: ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-${{ github.event.inputs.repo_branch || 'default' }}-${{ github.run_id }}
 
-      - name: Prune build caches before rootfs/image
-        if: success()
-        working-directory: ${{ github.workspace }}/openwrt
-        run: |
-          echo "=== 清理前 ==="
-          df -h /
-          du -sh build_dir dl staging_dir "$HOME/.ccache" "$HOME/.cache" "$HOME/.rustup" 2>/dev/null || true
-
-          # 源码包已在编译阶段解包/编译完，镜像阶段不再需要下载缓存
-          rm -rf dl
-          # ccache 已保存到 Actions Cache，本地副本可以删
-          rm -rf "$HOME/.ccache"
-          # Go / Rust / pip 的全局缓存，编译结束后无用
-          rm -rf "$HOME/.cache/go-build" "$HOME/.cargo/registry" "$HOME/.cargo/git" \
-                 "$HOME/.cache/pip" "$HOME/.rustup/tmp" || true
-          rm -rf /tmp/* 2>/dev/null || true
-
-          echo "=== 清理后 ==="
-          df -h /; df -i /
-          du -sh build_dir staging_dir bin 2>/dev/null || true
-
-          AVAIL_MB=$(df -m / | awk 'NR==2{print $4}')
-          echo "镜像阶段可用空间: ${AVAIL_MB} MB"
-          if [ "$AVAIL_MB" -lt 6000 ]; then
-            echo ">>> [警告] 可用空间不足 6G，target/install 仍可能失败"
-          fi
-
-      - name: Compile step 5/6 - install packages & rootfs
-        working-directory: ${{ github.workspace }}/openwrt
-        timeout-minutes: 60
-        env:
-          CCACHE_DIR: /home/runner/.ccache
-        run: |
-          # package/install 静默即可；target/install 造镜像，这里用 V=s 把真实报错打出来
-          make -j$(nproc) BUILD_LOG=1 package/install
-          make -j$(nproc) V=s target/install
-          df -h /
-
-      - name: Compile step 6/6 - image, index & checksum
-        working-directory: ${{ github.workspace }}/openwrt
-        timeout-minutes: 40
-        env:
-          CCACHE_DIR: /home/runner/.ccache
-        run: |
-          # 兜底再跑一次 world：前面的阶段已完成 99%，这里只会补 image/index/checksum
-          make -j$(nproc) V=s
-          echo "=== 最终磁盘 ==="; df -h /; df -i /
-          du -sh build_dir staging_dir bin 2>/dev/null || true
-
       - name: Collect build logs (on failure)
         if: failure()
         working-directory: ${{ github.workspace }}/openwrt
         run: |
           mkdir -p "${{ github.workspace }}/build-logs"
-          cp .config "${{ github.workspace }}/build-logs/.config" 2>/dev/null || true
-          cp tmp/.targetinfo "${{ github.workspace }}/build-logs/targetinfo.txt" 2>/dev/null || true
+          cp .config "${{ github.workspace }}/build-logs/config.txt" 2>/dev/null || true
           df -h / > "${{ github.workspace }}/build-logs/df.txt" 2>&1 || true
-          df -i / >> "${{ github.workspace }}/build-logs/df.txt" 2>&1 || true
-          du -sh build_dir dl staging_dir bin >> "${{ github.workspace }}/build-logs/df.txt" 2>&1 || true
-          du -xhd1 / 2>/dev/null | sort -h | tail -12 >> "${{ github.workspace }}/build-logs/df.txt" 2>&1 || true
-          find build_dir -maxdepth 4 -name "*.log" -mmin -360 2>/dev/null | head -50 \
-            | xargs -r -I{} sh -c 'echo "===== {} ====="; tail -n 80 "{}"' \
+          du -sh build_dir dl staging_dir > "${{ github.workspace }}/build-logs/du.txt" 2>&1 || true
+          find build_dir -maxdepth 4 -name "*.log" -mmin -360 2>/dev/null | head -40 \
+            | xargs -r -I{} sh -c 'echo "===== {} ====="; tail -n 60 "{}"' \
             > "${{ github.workspace }}/build-logs/packages-tail.log" 2>&1 || true
-          # target/linux 的失败原因单独抓（BUILD_LOG 下会被吞掉）
-          find build_dir -maxdepth 4 -path "*linux*" -name "*.log" -mmin -360 2>/dev/null | head -10 \
-            | xargs -r -I{} sh -c 'echo "===== {} ====="; tail -n 200 "{}"' \
-            > "${{ github.workspace }}/build-logs/linux-tail.log" 2>&1 || true
-          ls -lh "${{ github.workspace }}/build-logs"
 
       - name: Upload build logs (on failure)
         if: failure()
