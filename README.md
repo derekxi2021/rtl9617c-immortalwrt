@@ -50,7 +50,18 @@
 
 请查看 **[docs/FLASHING.md](docs/FLASHING.md)**（支持 PT1500-H10 / H01、PT1570-H10-CU）。
 
-* 为遵守开源协议与版权合规，本仓库**不直接托管第三方二进制文件**；可通过 `./scripts/download-flash-tools.sh` 一键从原作者 `lyq1996` 官方 GitHub Releases 拉取最新三件套。
+* `tools/` 下的 U-Boot / factory 工具为从原作者 [`lyq1996`](https://github.com/lyq1996) 官方仓库**原样转存**的第三方二进制，按其原始授权分发，仅用于刷机便利，本仓库不对其做任何修改。
+* 也可通过 `./scripts/download-flash-tools.sh` 直接从原作者 Releases 拉取最新三件套。
+
+---
+
+## 许可证
+
+本仓库与上游保持一致的授权方式：
+
+* **SPDX-License-Identifier: GPL-2.0-only** —— 完整文本见 [COPYING](COPYING) 与 [LICENSES/GPL-2.0](LICENSES/GPL-2.0)
+* 与上游 [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt)（ImmortalWrt）采用相同的 GPL-2.0-only 授权
+* `tools/` 下的第三方二进制版权归原作者，按其原始许可证分发；编译产出的固件另受所包含各软件包许可证约束
 
 ---
 
