@@ -225,15 +225,17 @@ jobs:
           echo "=== Final Target & Device lines in .config ==="
           grep -E "^CONFIG_TARGET_" .config | head -n 40
 
-      - name: Restore ccache
-        uses: actions/cache/restore@v4
+      - name: Cache ccache
+        uses: actions/cache@v4
         with:
           path: /home/runner/.ccache
-          key: ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-${{ github.event.inputs.repo_branch || 'default' }}
+          key: ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-${{ github.run_id }}
           restore-keys: |
             ccache-rtl9617c-
 
       - name: Setup ccache
+        env:
+          CCACHE_DIR: /home/runner/.ccache
         run: |
           mkdir -p "$CCACHE_DIR"
           # OpenWrt 在 CONFIG_CCACHE_DIR 为空时会用 <源码目录>/.ccache，
