@@ -24,9 +24,14 @@ on:
         default: false
         type: boolean
 
+concurrency:
+  group: rtl9617c-build-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   UPSTREAM_REPO: https://github.com/crysister/rtl9617c-immortalwrt.git
   TZ: Asia/Shanghai
+  CCACHE_DIR: /home/runner/.ccache
 
 jobs:
   build:
@@ -41,9 +46,12 @@ jobs:
 
       - name: Free up disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
-            /usr/local/share/boost /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/.ghcup
-          sudo docker image prune -af || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache /usr/local/share/boost /usr/local/share/chromium \
+            /usr/local/lib/node_modules /usr/local/.ghcup /usr/share/swift \
+            /usr/lib/jvm /usr/local/aws-sam-cli /opt/microsoft \
+            /usr/local/share/powershell /opt/az /usr/local/go || true
+          sudo docker system prune -af --volumes || true
           sudo apt-get clean
           df -h
 
@@ -149,7 +157,6 @@ jobs:
           with open("tmp/.targetinfo", "r", encoding="utf-8", errors="ignore") as f:
               ti = f.read()
 
-          # 按 Target 分块解析，避免选到 realtek/rtl838x 等其他架构的 Target 或 Profile
           blocks = re.split(r"(?=^Target:\s*)", ti, flags=re.M)
           target_profiles = {}
           for blk in blocks:
@@ -218,20 +225,24 @@ jobs:
           echo "=== Final Target & Device lines in .config ==="
           grep -E "^CONFIG_TARGET_" .config | head -n 40
 
-      - name: Cache ccache
-        uses: actions/cache@v4
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
         with:
           path: /home/runner/.ccache
-          key: ccache-rtl9617c-${{ github.run_id }}
+          key: ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-${{ github.event.inputs.repo_branch || 'default' }}
           restore-keys: |
             ccache-rtl9617c-
 
       - name: Setup ccache
         run: |
-          mkdir -p /home/runner/.ccache
-          ccache -M 2G
-          ccache -o compression=true
-          ccache -s || true
+          mkdir -p "$CCACHE_DIR"
+          # OpenWrt 在 CONFIG_CCACHE_DIR 为空时会用 <源码目录>/.ccache，
+          # 这里把两者指向同一个目录，无论走哪条路径都能命中同一份缓存
+          ln -sfn "$CCACHE_DIR" "${{ github.workspace }}/openwrt/.ccache"
+          ccache --max-size=3G
+          ccache -o compiler_check=content
+          ccache --zero-stats
+          ccache -s
 
       - name: Setup tmate for SSH debug (optional)
         if: ${{ github.event.inputs.ssh_debug == true }}
@@ -253,6 +264,36 @@ jobs:
         run: |
           echo "Building with $(nproc) threads..."
           make -j$(nproc) BUILD_LOG=1
+          echo "=== ccache 统计 ==="
+          ccache -s
+
+      - name: Save ccache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-${{ github.event.inputs.repo_branch || 'default' }}-${{ github.run_id }}
+
+      - name: Collect build logs (on failure)
+        if: failure()
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          mkdir -p "${{ github.workspace }}/build-logs"
+          cp .config "${{ github.workspace }}/build-logs/config.txt" 2>/dev/null || true
+          df -h / > "${{ github.workspace }}/build-logs/df.txt" 2>&1 || true
+          du -sh build_dir dl staging_dir > "${{ github.workspace }}/build-logs/du.txt" 2>&1 || true
+          find build_dir -maxdepth 4 -name "*.log" -mmin -360 2>/dev/null | head -40 \
+            | xargs -r -I{} sh -c 'echo "===== {} ====="; tail -n 60 "{}"' \
+            > "${{ github.workspace }}/build-logs/packages-tail.log" 2>&1 || true
+
+      - name: Upload build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ github.run_number }}
+          path: ${{ github.workspace }}/build-logs
+          retention-days: 7
 
       - name: Organize output files
         working-directory: ${{ github.workspace }}/openwrt

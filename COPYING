@@ -1,0 +1,17 @@
+rtl9617c-immortalwrt is provided under:
+
+	SPDX-License-Identifier: GPL-2.0-only
+
+Being under the terms of the GNU General Public License version 2 only,
+according with:
+
+	LICENSES/GPL-2.0
+
+This repository follows the same licensing as its upstream,
+crysister/rtl9617c-immortalwrt (ImmortalWrt), which is GPL-2.0-only.
+
+In addition, other licenses may also apply. Prebuilt third-party binaries
+vendored under tools/ are redistributed unmodified from their upstream
+vendors and remain under their own respective terms.
+
+All contributions to this repository are subject to this COPYING file.
