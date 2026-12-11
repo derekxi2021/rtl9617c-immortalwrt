@@ -302,6 +302,7 @@ jobs:
         run: |
           mkdir -p "${{ github.workspace }}/output"
           find bin/targets -type f \( -name "*.itb" -o -name "*.bin" -o -name "*.img*" -o -name "sha256sums" \) -exec cp -v {} "${{ github.workspace }}/output/" \;
+          find bin/packages -type f -name "*rtl9617c-fxs*.apk" -exec cp -v {} "${{ github.workspace }}/output/" \;
           ls -lh "${{ github.workspace }}/output"
 
       - name: Upload firmware artifact
