@@ -81,14 +81,10 @@ fi
 
 # 7. 修复上游 target/linux/rtl9617c/image/Makefile 中 apk 包名不匹配问题
 # （immortalwrt/packages 中实际包名为 mtr-nojson 和 conntrack，而非 mtr / conntrack-tools）
-# 同时确保 luci-app-rtl9617c-fxs 与中文包进入公共包列表，确保必装进 rootfs
 IMG_MK="target/linux/rtl9617c/image/Makefile"
 if [ -f "$IMG_MK" ]; then
   sed -i 's/ mtr / mtr-nojson /g; s/ conntrack-tools/ conntrack/g' "$IMG_MK"
-  if ! grep -q "luci-app-rtl9617c-fxs" <(sed -n '/RTL9617C_COMMON_PACKAGES/,/define Device\//p' "$IMG_MK"); then
-    sed -i 's/luci-app-rtl9617c-pe /luci-app-rtl9617c-pe luci-app-rtl9617c-fxs luci-i18n-rtl9617c-fxs-zh-cn /g' "$IMG_MK"
-  fi
-  say "Patched rtl9617c image/Makefile (mtr-nojson, conntrack, fxs)."
+  say "Patched rtl9617c image/Makefile (mtr-nojson, conntrack)."
 fi
 
 # 7. 默认主机名与时区
