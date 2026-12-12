@@ -238,13 +238,12 @@ jobs:
           CCACHE_DIR: /home/runner/.ccache
         run: |
           mkdir -p "$CCACHE_DIR"
-          # OpenWrt 在 CONFIG_CCACHE_DIR 为空时会用 <源码目录>/.ccache，
-          # 这里把两者指向同一个目录，无论走哪条路径都能命中同一份缓存
           ln -sfn "$CCACHE_DIR" "${{ github.workspace }}/openwrt/.ccache"
           ccache --max-size=3G
           ccache -o compiler_check=content
           ccache --zero-stats
           ccache -s
+          echo "CCACHE_START_TIME=$(date +%s)" >> $GITHUB_ENV
 
       - name: Setup tmate for SSH debug (optional)
         if: ${{ github.event.inputs.ssh_debug == true }}
@@ -265,9 +264,51 @@ jobs:
           CCACHE_DIR: /home/runner/.ccache
         run: |
           echo "Building with $(nproc) threads..."
-          make -j$(nproc) BUILD_LOG=1
+          BUILD_START_TIME=$(date +%s)
+          echo "BUILD_START_TIME=$BUILD_START_TIME" >> $GITHUB_ENV
+          
+          make -j$(nproc) BUILD_LOG=1 || exit 1
+          
+          BUILD_END_TIME=$(date +%s)
+          BUILD_DURATION=$((BUILD_END_TIME - BUILD_START_TIME))
+          echo "BUILD_DURATION=$BUILD_DURATION" >> $GITHUB_ENV
+
           echo "=== ccache 统计 ==="
           ccache -s
+          
+          # 提取命中次数与未命中次数
+          HITS=$(ccache -s | grep -E "cache hit" | awk '{print $NF}')
+          MISSES=$(ccache -s | grep -E "cache miss" | awk '{print $NF}')
+          # 若格式不同，用兜底匹配
+          [ -z "$HITS" ] && HITS=$(ccache -s | grep -i "hit" | head -n 1 | grep -oE '[0-9]+' | tail -n 1)
+          [ -z "$MISSES" ] && MISSES=$(ccache -s | grep -i "miss" | head -n 1 | grep -oE '[0-9]+' | tail -n 1)
+          
+          HITS=${HITS:-0}
+          MISSES=${MISSES:-0}
+          TOTAL=$((HITS + MISSES))
+          
+          RATIO=0
+          if [ $TOTAL -gt 0 ]; then
+            RATIO=$((HITS * 100 / TOTAL))
+          fi
+          
+          echo "=========================================="
+          echo "       CCACHE 编译加速统计报告             "
+          echo "=========================================="
+          echo "- 缓存命中次数 (Cache Hits)   : $HITS"
+          echo "- 缓存未命中数 (Cache Misses) : $MISSES"
+          echo "- 命中率 (Hit Rate)           : $RATIO%"
+          echo "- 本次编译总耗时              : $((BUILD_DURATION / 60)) 分钟 ($BUILD_DURATION 秒)"
+          echo "=========================================="
+          
+          # 将统计摘要写入 GitHub Summary
+          {
+            echo "### 🚀 Ccache 加速与编译耗时统计"
+            echo "| 指标 | 数值 |"
+            echo "| :--- | :--- |"
+            echo "| 🎯 Ccache 命中率 | **$RATIO%** ($HITS hits / $MISSES misses) |"
+            echo "| ⏱️ 本次编译耗时 | **$((BUILD_DURATION / 60)) 分钟** ($BUILD_DURATION 秒) |"
+          } >> $GITHUB_STEP_SUMMARY
 
       - name: Save ccache
         if: always()
