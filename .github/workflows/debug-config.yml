@@ -93,8 +93,23 @@ jobs:
           echo "=== ALL / BUILDBOT 相关 ==="
           grep -E "CONFIG_(ALL|ALL_KMODS|ALL_NONSHARED|BUILDBOT|DEVEL|PER_DEVICE_ROOTFS)=" .config || true
 
-          echo "=== kconfig 里 fxs 三个包的定义 ==="
-          for sym in PACKAGE_kmod-rtl9617c-fxs PACKAGE_rtl9617c-fxs-tools PACKAGE_luci-app-rtl9617c-fxs; do
-            echo "----- $sym -----"
-            awk "/^config $sym\$/,/^$/" tmp/.config-package.in
-          done
+          echo "=== 其它依赖解析值 ==="
+          grep -E "CONFIG_PACKAGE_(kmod-sound-core|luci-base|ucode-mod-fs|ucode-mod-uci|ucode-mod-ubus|rpcd-mod-ucode)=" .config || true
+
+          echo "=== 二分定位 ==="
+          show() { grep -E "CONFIG_PACKAGE_(kmod-)?rtl9617c-fxs=|CONFIG_PACKAGE_rtl9617c-fxs-tools=|CONFIG_PACKAGE_luci-app-rtl9617c-fxs=" .config; }
+
+          echo "--- A: 完整配置 ---"; show
+
+          cp .config .config.full
+          sed -i '/^CONFIG_DEVEL=/d' .config
+          make defconfig >/dev/null 2>&1
+          echo "--- B: 去掉 CONFIG_DEVEL ---"; show
+
+          grep -v "^CONFIG_TARGET_DEVICE_" .config.full \
+            | sed '/^CONFIG_TARGET_MULTI_PROFILE=/d;/^CONFIG_TARGET_PER_DEVICE_ROOTFS=/d' > .config
+          make defconfig >/dev/null 2>&1
+          echo "--- C: 去掉 MULTI_PROFILE / PER_DEVICE_ROOTFS ---"; show
+
+          echo "=== config-package.in 中的 fxs 规则 ==="
+          grep -n -A8 "config PACKAGE_luci-app-rtl9617c-fxs" tmp/.config-package.in 2>/dev/null | head -20 || echo "config-package.in 不存在"
