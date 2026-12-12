@@ -89,3 +89,12 @@ jobs:
 
           echo "=== DEVICE_PACKAGES 里的 fxs ==="
           grep -n "RTL9617C_FXS_PACKAGES\|luci-app-rtl9617c-fxs" target/linux/rtl9617c/image/Makefile | head -10 || true
+
+          echo "=== ALL / BUILDBOT 相关 ==="
+          grep -E "CONFIG_(ALL|ALL_KMODS|ALL_NONSHARED|BUILDBOT|DEVEL|PER_DEVICE_ROOTFS)=" .config || true
+
+          echo "=== kconfig 里 fxs 三个包的定义 ==="
+          for sym in PACKAGE_kmod-rtl9617c-fxs PACKAGE_rtl9617c-fxs-tools PACKAGE_luci-app-rtl9617c-fxs; do
+            echo "----- $sym -----"
+            awk "/^config $sym\$/,/^$/" tmp/.config-package.in
+          done
