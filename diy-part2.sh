@@ -120,9 +120,6 @@ sed -i "s/zonename='UTC'/zonename='Asia\/Shanghai'/g" package/base-files/files/b
 # 如需修改默认网关 IP，取消下行注释：
 # sed -i 's/192.168.1.1/192.168.6.1/g' package/base-files/files/bin/config_generate
 
-say "diy-part2.sh completed."
-
-
 # 10. 自动注入 PT1570-H10-CT (电信版) 设备树与编译 Profile 支持
 DTS_DIR="target/linux/rtl9617c/dts"
 IMG_MK="target/linux/rtl9617c/image/Makefile"
@@ -157,3 +154,5 @@ TARGET_DEVICES += youhua_pt1570_h10_ct_2p5g
 EOF_IMG
   say "Injected youhua_pt1570_h10_ct_2p5g device target into image/Makefile."
 fi
+
+say "diy-part2.sh completed."
