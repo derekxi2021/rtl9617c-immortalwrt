@@ -121,3 +121,39 @@ sed -i "s/zonename='UTC'/zonename='Asia\/Shanghai'/g" package/base-files/files/b
 # sed -i 's/192.168.1.1/192.168.6.1/g' package/base-files/files/bin/config_generate
 
 say "diy-part2.sh completed."
+
+
+# 10. 自动注入 PT1570-H10-CT (电信版) 设备树与编译 Profile 支持
+DTS_DIR="target/linux/rtl9617c/dts"
+IMG_MK="target/linux/rtl9617c/image/Makefile"
+
+if [ -d "$DTS_DIR" ]; then
+  # 如果上游暂未合并 CT 版 DTS，则自动写入或替换
+  cat << 'EOF_DTS' > "$DTS_DIR/rtl9617c-pt1570-h10-ct-2p5g.dts"
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Youhua PT1570-H10-CT 2.5G (RTL9617C, China Telecom retail unit).
+ */
+/dts-v1/;
+#include "rtl9617c-pt1500.dtsi"
+/ {
+	compatible = "youhua,pt1570-h10-ct-2p5g", "realtek,rtl9617c";
+	model = "Youhua PT1570-H10-CT 2.5G";
+};
+EOF_DTS
+  say "Injected rtl9617c-pt1570-h10-ct-2p5g.dts."
+fi
+
+if [ -f "$IMG_MK" ] && ! grep -q "youhua_pt1570_h10_ct_2p5g" "$IMG_MK"; then
+  cat << 'EOF_IMG' >> "$IMG_MK"
+
+define Device/youhua_pt1570_h10_ct_2p5g
+  DEVICE_TITLE := Youhua PT1570-H10-CT 2.5G
+  SUPPORTED_DEVICES := youhua,pt1570-h10-ct-2p5g
+  DEVICE_DTS := rtl9617c-pt1570-h10-ct-2p5g
+  DEVICE_PACKAGES := kmod-rtl8852ce kmod-rtl8192xbe wpad-basic-mbedtls $(RTL9617C_FXS_PACKAGES)
+endef
+TARGET_DEVICES += youhua_pt1570_h10_ct_2p5g
+EOF_IMG
+  say "Injected youhua_pt1570_h10_ct_2p5g device target into image/Makefile."
+fi
