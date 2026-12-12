@@ -87,7 +87,31 @@ if [ -f "$IMG_MK" ]; then
   say "Patched rtl9617c image/Makefile (mtr-nojson, conntrack)."
 fi
 
-# 7. 默认主机名与时区
+# 8. 把 FXS 的 LuCI 界面挂到「FXS 机型」的 DEVICE_PACKAGES 上
+#    上游 RTL9617C_FXS_PACKAGES 只含 audio-support / kmod-rtl9617c-fxs / rtl9617c-fxs-tools，
+#    不含 LuCI 界面；而界面包在 .config 里只是 =m（只编译）。
+#    追加到该列表后，per-device rootfs 只会把它装进 FXS 机型，
+#    PT1500-H01 等无 FXS 的机型不会带上。
+if [ -f "$IMG_MK" ] && ! grep -q "luci-app-rtl9617c-fxs" "$IMG_MK"; then
+  python3 - "$IMG_MK" << 'PYEOF'
+import sys
+
+path = sys.argv[1]
+src = open(path, encoding="utf-8").read()
+add = "RTL9617C_FXS_PACKAGES += luci-app-rtl9617c-fxs luci-i18n-rtl9617c-fxs-zh-cn\n"
+marker = "$(eval $(call BuildImage))"
+
+# 必须插在 BuildImage 之前：DEVICE_PACKAGES 在 BuildImage 展开时就已经定型
+if marker in src:
+    src = src.replace(marker, add + marker, 1)
+else:
+    src = src.rstrip("\n") + "\n" + add
+open(path, "w", encoding="utf-8").write(src)
+PYEOF
+  say "Patched rtl9617c image/Makefile (FXS LuCI app into RTL9617C_FXS_PACKAGES)."
+fi
+
+# 9. 默认主机名与时区
 sed -i "s/hostname='ImmortalWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
 sed -i "s/hostname='OpenWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
 sed -i "s/timezone='UTC'/timezone='CST-8'/g" package/base-files/files/bin/config_generate
