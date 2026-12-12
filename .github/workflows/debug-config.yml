@@ -1,0 +1,53 @@
+name: debug-config
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            ecj fastjar flex gawk gettext git g++-multilib gcc-multilib gperf \
+            haveged help2man intltool libelf-dev libglib2.0-dev libgmp3-dev \
+            libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev lld llvm ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply \
+            python3-docutils python3-pyelftools qemu-utils re2c rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim \
+            wget xmlto xxd zlib1g-dev zstd > /dev/null
+
+      - name: Clone upstream
+        working-directory: ${{ github.workspace }}
+        run: git clone --depth=1 https://github.com/crysister/rtl9617c-immortalwrt.git openwrt
+
+      - name: feeds
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          bash "${{ github.workspace }}/diy-part1.sh"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Resolve config symbols
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          echo "CONFIG_TARGET_rtl9617c=y" > .config
+          make defconfig
+          echo "=== 追加 common.config 中的 FXS 行 ==="
+          grep -E "luci-app-rtl9617c-fxs|luci-i18n-rtl9617c-fxs|kmod-rtl9617c-fxs|rtl9617c-fxs-tools" "${{ github.workspace }}/configs/common.config" >> .config
+          cat .config
+          make defconfig
+          echo "=== 解析后 ==="
+          grep -E "CONFIG_DEVEL|CONFIG_PACKAGE_(kmod-)?rtl9617c-fxs|CONFIG_PACKAGE_luci-(app|i18n)-rtl9617c-fxs" .config
+          echo "=== 依赖提示（若有） ==="
+          make defconfig 2>&1 | grep -iE "depend|warning|rtl9617c-fxs" | head -20 || true
