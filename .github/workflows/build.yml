@@ -229,8 +229,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /home/runner/.ccache
-          key: ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-${{ github.run_id }}
+          # 去掉 github.run_id，让后续运行能够命中前一次保存的缓存
+          key: ccache-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}
           restore-keys: |
+            ccache-rtl9617c-${{ github.ref_name }}-
             ccache-rtl9617c-
 
       - name: Setup ccache
@@ -316,7 +318,8 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /home/runner/.ccache
-          key: ccache-rtl9617c-${{ hashFiles('configs/common.config') }}-${{ github.event.inputs.repo_branch || 'default' }}-${{ github.run_id }}
+          # 使用带有 run_id 或时间戳的唯一后缀来保存，避免 GitHub Actions 缓存冲突报错
+          key: ccache-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}-${{ github.run_id }}
 
       - name: Collect build logs (on failure)
         if: failure()
