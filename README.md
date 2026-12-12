@@ -30,7 +30,7 @@
 * **主题与界面**：`luci-theme-argon` + `luci-app-argon-config` + 完整中文包
 * **内核网络与加速**：`kmod-nf-flow`、`kmod-nft-offload`、`kmod-nft-tproxy`、`kmod-nft-bridge`、`kmod-nf-conntrack-bridge`、`kmod-tun`、`kmod-sched-cake`、`kmod-tcp-bbr`、`ccache`
 * **系统与工具**：`luci-app-temp-status`（温度监控）、`luci-app-ramfree`、`luci-app-autoreboot`、`luci-app-ttyd`、`luci-app-upnp`（`miniupnpd-nftables`）、`luci-app-vlmcsd`、`luci-app-wol`
-* **组网与 DDNS**：`kmod-wireguard` + `wireguard-tools` + `luci-proto-wireguard`、`luci-app-zerotier`、`luci-app-ddns`
+* **组网与 DDNS**：`kmod-wireguard` + `wireguard-tools` + `luci-proto-wireguard`、`luci-app-tailscale`、`luci-app-ddns`
 * **存储共享**：`luci-app-diskman`（含 btrfs/lsblk）、`luci-app-ksmbd`、`luci-app-rclone`（含 webui/ng）
 
 ---
