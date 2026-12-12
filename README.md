@@ -48,7 +48,16 @@
 
 ## 刷机教程与工具
 
-请查看 **[docs/FLASHING.md](docs/FLASHING.md)**（支持 PT1500-H10 / H01、PT1570-H10-CU）。
+请查看 **[docs/FLASHING.md](docs/FLASHING.md)**（支持 PT1500-H10 / H01、PT1570-H10-CU / R10）。
+
+| 机型 | 编译用 Profile | U-Boot 包名 |
+| :--- | :--- | :--- |
+| PT1500-H10（含电信 CT 版） | `youhua_pt1500_h10_2p5g` | `youhua-pt1500-h10-ct-2p5g` |
+| PT1500-H01 | `youhua_pt1500_h01_2p5g` | 无独立运营商包 |
+| PT1570-H10-CU（联通） | `youhua_pt1570_h10_cu_2p5g` | `youhua-pt1570-h10-cu-2p5g` |
+| PT1570-R10（4GE） | `youhua_pt1570_r10_4ge` | `youhua-pt1570-r10-cu-4ge` |
+
+> 注意：**`ct` / `cu` 只出现在 U-Boot 包名里**（区分原厂运营商固件）。OpenWrt 的 Profile 名不带运营商后缀——同一硬件共用一份 DTS，所以 PT1500-H10-CT 编译时就是选 `youhua_pt1500_h10_2p5g`。PT1500 系列没有 CU 版，`cu` 是 PT1570 的联通版。
 
 * `tools/` 下的 U-Boot / factory 工具为从原作者 [`lyq1996`](https://github.com/lyq1996) 官方仓库**原样转存**的第三方二进制，按其原始授权分发，仅用于刷机便利，本仓库不对其做任何修改。
 * 也可通过 `./scripts/download-flash-tools.sh` 直接从原作者 Releases 拉取最新三件套。
