@@ -125,7 +125,6 @@ DTS_DIR="target/linux/rtl9617c/dts"
 IMG_MK="target/linux/rtl9617c/image/Makefile"
 
 if [ -d "$DTS_DIR" ]; then
-  # 如果上游暂未合并 CT 版 DTS，则自动写入或替换
   cat << 'EOF_DTS' > "$DTS_DIR/rtl9617c-pt1570-h10-ct-2p5g.dts"
 // SPDX-License-Identifier: GPL-2.0-only
 /*
@@ -141,9 +140,16 @@ EOF_DTS
   say "Injected rtl9617c-pt1570-h10-ct-2p5g.dts."
 fi
 
-if [ -f "$IMG_MK" ] && ! grep -q "youhua_pt1570_h10_ct_2p5g" "$IMG_MK"; then
-  cat << 'EOF_IMG' >> "$IMG_MK"
+if [ -f "$IMG_MK" ]; then
+  # 检查是否已经包含目标定义
+  if ! grep -q "youhua_pt1570_h10_ct_2p5g" "$IMG_MK"; then
+    python3 - "$IMG_MK" << 'PYEOF'
+import sys
+img_mk = sys.argv[1]
+with open(img_mk, "r", encoding="utf-8") as f:
+    content = f.read()
 
+ct_def = """
 define Device/youhua_pt1570_h10_ct_2p5g
   DEVICE_TITLE := Youhua PT1570-H10-CT 2.5G
   SUPPORTED_DEVICES := youhua,pt1570-h10-ct-2p5g
@@ -151,8 +157,18 @@ define Device/youhua_pt1570_h10_ct_2p5g
   DEVICE_PACKAGES := kmod-rtl8852ce kmod-rtl8192xbe wpad-basic-mbedtls $(RTL9617C_FXS_PACKAGES)
 endef
 TARGET_DEVICES += youhua_pt1570_h10_ct_2p5g
-EOF_IMG
-  say "Injected youhua_pt1570_h10_ct_2p5g device target into image/Makefile."
+"""
+
+if "define Device/youhua_pt1570_h10_cu_2p5g" in content:
+    content = content.replace("define Device/youhua_pt1570_h10_cu_2p5g", ct_def + "\ndefine Device/youhua_pt1570_h10_cu_2p5g")
+else:
+    content = content.rstrip("\n") + "\n" + ct_def
+
+with open(img_mk, "w", encoding="utf-8") as f:
+    f.write(content)
+PYEOF
+    say "Injected youhua_pt1570_h10_ct_2p5g device target into image/Makefile."
+  fi
 fi
 
 say "diy-part2.sh completed."
