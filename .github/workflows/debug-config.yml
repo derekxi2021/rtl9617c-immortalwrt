@@ -6,7 +6,7 @@ on:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -31,23 +31,61 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: git clone --depth=1 https://github.com/crysister/rtl9617c-immortalwrt.git openwrt
 
-      - name: feeds
+      - name: diy-part1 + feeds + diy-part2
         working-directory: ${{ github.workspace }}/openwrt
         run: |
           bash "${{ github.workspace }}/diy-part1.sh"
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          bash "${{ github.workspace }}/diy-part2.sh"
 
-      - name: Resolve config symbols
+      - name: 完整复现 .config 生成流程
         working-directory: ${{ github.workspace }}/openwrt
         run: |
           echo "CONFIG_TARGET_rtl9617c=y" > .config
           make defconfig
-          echo "=== 追加 common.config 中的 FXS 行 ==="
-          grep -E "luci-app-rtl9617c-fxs|luci-i18n-rtl9617c-fxs|kmod-rtl9617c-fxs|rtl9617c-fxs-tools" "${{ github.workspace }}/configs/common.config" >> .config
-          cat .config
+
+          python3 - "pt1500|pt1570" "${{ github.workspace }}/configs/common.config" << 'PYEOF'
+          import re, sys
+          device_filter = sys.argv[1].strip()
+          common_cfg_path = sys.argv[2]
+          ti = open("tmp/.targetinfo", encoding="utf-8", errors="ignore").read()
+          blocks = re.split(r"(?=^Target:\s*)", ti, flags=re.M)
+          target_profiles = {}
+          for blk in blocks:
+              m = re.match(r"^Target:\s*(\S+)", blk)
+              if not m:
+                  continue
+              target_profiles[m.group(1)] = re.findall(r"^Target-Profile:\s*(DEVICE_\S+)", blk, re.M)
+          chosen = None
+          for t in target_profiles:
+              if "rtl9617c/" in t.lower():
+                  chosen = t; break
+          if not chosen:
+              sys.exit("target not found")
+          profiles = target_profiles[chosen]
+          parts = chosen.split("/")
+          tn, st = parts[0], (parts[1] if len(parts) > 1 else "generic")
+          pat = re.compile(device_filter, re.I)
+          matched = [p for p in profiles if pat.search(p)]
+          lines = [f"CONFIG_TARGET_{tn}=y", f"CONFIG_TARGET_{tn}_{st}=y"]
+          if len(matched) > 1:
+              lines += ["CONFIG_TARGET_MULTI_PROFILE=y", "CONFIG_TARGET_PER_DEVICE_ROOTFS=y"]
+              lines += [f"CONFIG_TARGET_DEVICE_{tn}_{st}_{p}=y" for p in matched]
+          elif len(matched) == 1:
+              lines.append(f"CONFIG_TARGET_{tn}_{st}_{matched[0]}=y")
+          cfg = open(common_cfg_path, encoding="utf-8").read()
+          open(".config", "w", encoding="utf-8").write("\n".join(lines) + "\n\n" + cfg + "\n")
+          print("matched:", matched)
+          PYEOF
+
           make defconfig
-          echo "=== 解析后 ==="
-          grep -E "CONFIG_DEVEL|CONFIG_PACKAGE_(kmod-)?rtl9617c-fxs|CONFIG_PACKAGE_luci-(app|i18n)-rtl9617c-fxs" .config
-          echo "=== 依赖提示（若有） ==="
-          make defconfig 2>&1 | grep -iE "depend|warning|rtl9617c-fxs" | head -20 || true
+
+          echo "=== fxs 相关解析结果 ==="
+          grep -E "CONFIG_DEVEL|CONFIG_LUCI_LANG_zh_Hans|CONFIG_TARGET_(MULTI_PROFILE|PER_DEVICE_ROOTFS)|CONFIG_PACKAGE_(kmod-)?rtl9617c-fxs|CONFIG_PACKAGE_rtl9617c-fxs-tools|CONFIG_PACKAGE_luci-(app|i18n)-rtl9617c-fxs" .config || true
+
+          echo "=== 所有 rtl9617c luci app ==="
+          grep -E "CONFIG_PACKAGE_luci-(app|i18n)-rtl9617c" .config || true
+
+          echo "=== DEVICE_PACKAGES 里的 fxs ==="
+          grep -n "RTL9617C_FXS_PACKAGES\|luci-app-rtl9617c-fxs" target/linux/rtl9617c/image/Makefile | head -10 || true
