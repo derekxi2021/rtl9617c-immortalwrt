@@ -11,8 +11,8 @@ on:
       repo_branch:
         description: "crysister/rtl9617c-immortalwrt 分支（留空使用默认分支）"
         required: false
-      default: "feat/rtl9617c-pt1570-h10-ct"  # <--- 改为你的目标分支
-      type: string
+        default: "feat/rtl9617c-pt1570-h10-ct"  # <--- 改为你的目标分支
+        type: string
       upload_release:
         description: "编译完成后发布到 GitHub Releases"
         required: false
