@@ -217,19 +217,54 @@ jobs:
           with open(common_cfg_path, "r", encoding="utf-8") as cf:
               common_cfg = cf.read()
 
+          # 显式关闭常见 Rust / shadowsocks-rust 相关配置项
+          disable_rust_lines = [
+              "# CONFIG_PACKAGE_shadowsocks-rust is not set",
+              "# CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set",
+              "# CONFIG_PACKAGE_shadowsocks-rust-ssserver is not set",
+              "# CONFIG_PACKAGE_shadowsocks-rust-ssurl is not set",
+              "# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client is not set",
+              "# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Server is not set",
+              "# CONFIG_PACKAGE_rust is not set",
+              "# CONFIG_HOST_PACKAGE_rust is not set",
+          ]
+
           with open(".config", "w", encoding="utf-8") as out:
-              out.write("\n".join(lines) + "\n\n" + common_cfg + "\n")
+              out.write("\n".join(lines) + "\n\n" + common_cfg + "\n\n" + "\n".join(disable_rust_lines) + "\n")
           PYEOF
 
           make defconfig
+
+          # 再次确保相关配置项未在 make defconfig 后被重新打开，并打印检查结果
+          for sym in \
+            CONFIG_PACKAGE_shadowsocks-rust \
+            CONFIG_PACKAGE_shadowsocks-rust-sslocal \
+            CONFIG_PACKAGE_shadowsocks-rust-ssserver \
+            CONFIG_PACKAGE_shadowsocks-rust-ssurl \
+            CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client \
+            CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Server \
+            CONFIG_PACKAGE_rust \
+            CONFIG_HOST_PACKAGE_rust
+          do
+            sed -i "s/^${sym}=y/# ${sym} is not set/g" .config
+          done
+          make defconfig
+
           echo "=== Final Target & Device lines in .config ==="
           grep -E "^CONFIG_TARGET_" .config | head -n 40
+
+          echo "=== Rust 检查（=y 或 =m）==="
+          if grep -i "rust" .config | grep -E "(=y|=m)"; then
+            echo ">>> [提示] 仍存在已选中的 rust 相关项，正在检索 feeds/package 来源："
+            grep -rn "shadowsocks-rust\|PACKAGE_rust\|HOST_PACKAGE_rust" package/ feeds/ 2>/dev/null | head -n 30 || true
+          else
+            echo ">>> [OK] .config 中未发现 =y/=m 的 rust 相关项"
+          fi
 
       - name: Cache ccache
         uses: actions/cache@v4
         with:
           path: /home/runner/.ccache
-          # 去掉 github.run_id，让后续运行能够命中前一次保存的缓存
           key: ccache-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}
           restore-keys: |
             ccache-rtl9617c-${{ github.ref_name }}-
@@ -241,7 +276,7 @@ jobs:
         run: |
           mkdir -p "$CCACHE_DIR"
           ln -sfn "$CCACHE_DIR" "${{ github.workspace }}/openwrt/.ccache"
-          ccache --max-size=3G
+          ccache --max-size=6G
           ccache -o compiler_check=content
           ccache --zero-stats
           ccache -s
@@ -269,7 +304,6 @@ jobs:
           BUILD_START_TIME=$(date +%s)
           echo "BUILD_START_TIME=$BUILD_START_TIME" >> $GITHUB_ENV
 
-          # 1. 分阶段编译并记录时间戳（tools -> toolchain -> world/packages）
           T0=$(date +%s)
           echo ">>> [Stage 1/3] Compiling tools..."
           make tools/compile -j$(nproc) BUILD_LOG=1 || exit 1
@@ -298,19 +332,16 @@ jobs:
           echo "- 总编译耗时 (Total)  : $((BUILD_DURATION / 60)) 分 $((BUILD_DURATION % 60)) 秒 ($BUILD_DURATION 秒)"
           echo "=========================================="
 
-          # 2. 打印最慢的前 20 个包/目标（依赖 BUILD_LOG=1 生成的日志或标准输出）
           echo "=== 耗时最长的 Top 20 编译目标 ==="
           if [ -d logs ]; then
             find logs -name "*.txt" -exec grep -H "^time: " {} + 2>/dev/null \
               | awk -F'#' '{print $NF, $1}' | sort -nr | head -n 20 || true
           fi
 
-          # 3. ccache 统计（使用 -v 输出 Uncacheable calls 详细分类）
           echo "=== ccache 详细统计 (含 Uncacheable 分类) ==="
           CCACHE_OUT=$(ccache -sv)
           echo "$CCACHE_OUT"
 
-          # 精确提取 Hits 与 Misses（兼容新版 ccache 4.x 输出格式）
           HITS=$(echo "$CCACHE_OUT" | awk '/^[[:space:]]*Hits:/ {print $2; exit}')
           MISSES=$(echo "$CCACHE_OUT" | awk '/^[[:space:]]*Misses:/ {print $2; exit}')
           UNCACHEABLE=$(echo "$CCACHE_OUT" | awk '/^Uncacheable calls:/ {print $3; exit}')
@@ -335,7 +366,6 @@ jobs:
           echo "- 本次编译总耗时                 : $((BUILD_DURATION / 60)) 分钟 ($BUILD_DURATION 秒)"
           echo "=========================================="
 
-          # 4. 将分段耗时与 ccache 统计写入 GitHub Actions Summary
           {
             echo "### ⏱️ 分阶段编译耗时统计"
             echo "| 编译阶段 | 耗时 | 占比 |"
@@ -358,7 +388,6 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /home/runner/.ccache
-          # 使用带有 run_id 或时间戳的唯一后缀来保存，避免 GitHub Actions 缓存冲突报错
           key: ccache-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}-${{ github.run_id }}
 
       - name: Collect build logs (on failure)
@@ -386,7 +415,6 @@ jobs:
         run: |
           mkdir -p "${{ github.workspace }}/output"
           find bin/targets -type f \( -name "*.itb" -o -name "*.bin" -o -name "*.img*" -o -name "sha256sums" \) -exec cp -v {} "${{ github.workspace }}/output/" \;
-          # find bin/packages -type f -name "*rtl9617c-fxs*.apk" -exec cp -v {} "${{ github.workspace }}/output/" \;
           ls -lh "${{ github.workspace }}/output"
 
       - name: Upload firmware artifact
