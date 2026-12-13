@@ -1,4 +1,4 @@
-name: Build RTL9617C ImmortalWrt
+name: Build RTL9617C-pt1570-h10-ct ImmortalWrt
 
 on:
   workflow_dispatch:
