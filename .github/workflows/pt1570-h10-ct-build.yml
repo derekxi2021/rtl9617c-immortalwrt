@@ -1,0 +1,369 @@
+name: Build RTL9617C ImmortalWrt
+
+on:
+  workflow_dispatch:
+    inputs:
+      device_filter:
+        description: "机型过滤正则（例如 pt1500|pt1570、pt1570-h10 或 all）"
+        required: false
+        default: "pt1500|pt1570"
+        type: string
+      repo_branch:
+        description: "crysister/rtl9617c-immortalwrt 分支（留空使用默认分支）"
+        required: false
+      default: "feat/rtl9617c-pt1570-h10-ct"  # <--- 改为你的目标分支
+      type: string
+      upload_release:
+        description: "编译完成后发布到 GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+      ssh_debug:
+        description: "开启 SSH 远程调试（tmate）"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: rtl9617c-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/crysister/rtl9617c-immortalwrt.git
+  TZ: Asia/Shanghai
+  CCACHE_DIR: /home/runner/.ccache
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout cloud-build repo
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache /usr/local/share/boost /usr/local/share/chromium \
+            /usr/local/lib/node_modules /usr/local/.ghcup /usr/share/swift \
+            /usr/lib/jvm /usr/local/aws-sam-cli /opt/microsoft \
+            /usr/local/share/powershell /opt/az /usr/local/go || true
+          sudo docker system prune -af --volumes || true
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            ecj fastjar flex gawk gettext git g++-multilib gcc-multilib gperf \
+            haveged help2man intltool libelf-dev libglib2.0-dev libgmp3-dev \
+            libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev lld llvm ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply \
+            python3-docutils python3-pyelftools qemu-utils re2c rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim \
+            wget xmlto xxd zlib1g-dev zstd
+
+      - name: Setup Rust target (aarch64-unknown-linux-musl)
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          fi
+          rustup target add aarch64-unknown-linux-musl
+
+      - name: Clone upstream crysister/rtl9617c-immortalwrt
+        working-directory: ${{ github.workspace }}
+        run: |
+          BRANCH_ARG=""
+          if [ -n "${{ github.event.inputs.repo_branch }}" ]; then
+            BRANCH_ARG="-b ${{ github.event.inputs.repo_branch }}"
+          fi
+          git clone --depth=1 $BRANCH_ARG "$UPSTREAM_REPO" openwrt
+          cd openwrt
+          echo "UPSTREAM_COMMIT=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
+          echo "UPSTREAM_BRANCH=$(git rev-parse --abbrev-ref HEAD)" >> $GITHUB_ENV
+
+      - name: Run diy-part1.sh (before feeds update)
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          chmod +x "${{ github.workspace }}/diy-part1.sh"
+          "${{ github.workspace }}/diy-part1.sh"
+
+      - name: Update and install feeds
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          if [ -f ./feeds/rtl9617c/apply-luci-patches.sh ]; then
+            chmod +x ./feeds/rtl9617c/apply-luci-patches.sh
+            if ! ./feeds/rtl9617c/apply-luci-patches.sh; then
+              echo ">>> [警告] apply-luci-patches.sh 严格应用失败，尝试逐个宽松应用可选补丁..."
+              for p in ./feeds/rtl9617c/luci-app-rtl9617c-pon/feed-patches/*.patch; do
+                [ -f "$p" ] || continue
+                git -C ./feeds/luci apply --reverse --check "$p" 2>/dev/null && continue
+                if git -C ./feeds/luci apply "$p" 2>/dev/null; then
+                  echo "applied: $(basename "$p")"
+                elif patch -d ./feeds/luci -p1 --forward --fuzz=3 -r /dev/null < "$p" 2>/dev/null; then
+                  echo "applied with fuzz: $(basename "$p")"
+                else
+                  echo ">>> [跳过] $(basename "$p") 与最新 immortalwrt/luci 存在冲突（可选补丁，不影响编译）"
+                fi
+              done
+            fi
+          fi
+
+      - name: Run diy-part2.sh (after feeds install)
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          chmod +x "${{ github.workspace }}/diy-part2.sh"
+          "${{ github.workspace }}/diy-part2.sh"
+
+      - name: Verify geodata & passwall2 sources
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          if [ -d feeds/packages/net/v2ray-geodata ]; then
+            echo ">>> [警告] packages feed 的旧版 v2ray-geodata 仍然存在！"
+          else
+            echo ">>> packages feed 旧版 v2ray-geodata 已移除（去遮挡成功）"
+          fi
+          find package/feeds -name "v2ray-geodata" -o -name "xray-core" -o -name "sing-box" || true
+
+      - name: Generate .config (auto-detect RTL9617C target & PT1500/PT1570 profiles)
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          FILTER="${{ github.event.inputs.device_filter }}"
+          [ -z "$FILTER" ] && FILTER="pt1500|pt1570"
+
+          # 先写入最小 .config 并执行 make defconfig 以生成 tmp/.targetinfo（避免 make targetinfo 触发 menuconfig）
+          echo "CONFIG_TARGET_rtl9617c=y" > .config
+          make defconfig
+
+          python3 - "$FILTER" "${{ github.workspace }}/configs/common.config" << 'PYEOF'
+          import re
+          import sys
+
+          device_filter = sys.argv[1].strip()
+          common_cfg_path = sys.argv[2]
+
+          with open("tmp/.targetinfo", "r", encoding="utf-8", errors="ignore") as f:
+              ti = f.read()
+
+          blocks = re.split(r"(?=^Target:\s*)", ti, flags=re.M)
+          target_profiles = {}
+          for blk in blocks:
+              m = re.match(r"^Target:\s*(\S+)", blk)
+              if not m:
+                  continue
+              t_name = m.group(1)
+              profs = re.findall(r"^Target-Profile:\s*(DEVICE_\S+)", blk, re.M)
+              target_profiles[t_name] = profs
+
+          print("Detected Targets:", list(target_profiles.keys()))
+
+          chosen_target = None
+          for t in target_profiles:
+              if "rtl9617c/" in t.lower():
+                  chosen_target = t
+                  break
+          if not chosen_target:
+              for t in target_profiles:
+                  if "rtl9617c" in t.lower() and target_profiles[t]:
+                      chosen_target = t
+                      break
+
+          if not chosen_target:
+              sys.exit("ERROR: Target rtl9617c not found in tmp/.targetinfo")
+
+          profiles = target_profiles[chosen_target]
+          print(f"Chosen Target: {chosen_target}")
+          print("Available Profiles:", profiles)
+
+          parts = chosen_target.split("/")
+          target_name = parts[0]
+          subtarget_name = parts[1] if len(parts) > 1 else "generic"
+
+          if device_filter.lower() == "all":
+              matched = profiles
+          else:
+              pat = re.compile(device_filter, re.I)
+              matched = [p for p in profiles if pat.search(p)]
+
+          if not matched:
+              sys.exit(f"ERROR: No profile matched filter '{device_filter}' in {chosen_target}")
+
+          print("Matched Profiles:", matched)
+
+          lines = [
+              f"CONFIG_TARGET_{target_name}=y",
+              f"CONFIG_TARGET_{target_name}_{subtarget_name}=y",
+          ]
+          if len(matched) > 1:
+              lines.append("CONFIG_TARGET_MULTI_PROFILE=y")
+              lines.append("CONFIG_TARGET_PER_DEVICE_ROOTFS=y")
+              for p in matched:
+                  lines.append(f"CONFIG_TARGET_DEVICE_{target_name}_{subtarget_name}_{p}=y")
+          elif len(matched) == 1:
+              lines.append(f"CONFIG_TARGET_{target_name}_{subtarget_name}_{matched[0]}=y")
+
+          with open(common_cfg_path, "r", encoding="utf-8") as cf:
+              common_cfg = cf.read()
+
+          with open(".config", "w", encoding="utf-8") as out:
+              out.write("\n".join(lines) + "\n\n" + common_cfg + "\n")
+          PYEOF
+
+          make defconfig
+          echo "=== Final Target & Device lines in .config ==="
+          grep -E "^CONFIG_TARGET_" .config | head -n 40
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          # 去掉 github.run_id，让后续运行能够命中前一次保存的缓存
+          key: ccache-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}
+          restore-keys: |
+            ccache-rtl9617c-${{ github.ref_name }}-
+            ccache-rtl9617c-
+
+      - name: Setup ccache
+        env:
+          CCACHE_DIR: /home/runner/.ccache
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          ln -sfn "$CCACHE_DIR" "${{ github.workspace }}/openwrt/.ccache"
+          ccache --max-size=3G
+          ccache -o compiler_check=content
+          ccache --zero-stats
+          ccache -s
+          echo "CCACHE_START_TIME=$(date +%s)" >> $GITHUB_ENV
+
+      - name: Setup tmate for SSH debug (optional)
+        if: ${{ github.event.inputs.ssh_debug == true }}
+        uses: mxschmitt/action-tmate@v3
+        with:
+          limit-access-to-actor: true
+
+      - name: Download packages
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        working-directory: ${{ github.workspace }}/openwrt
+        env:
+          CCACHE_DIR: /home/runner/.ccache
+        run: |
+          echo "Building with $(nproc) threads..."
+          BUILD_START_TIME=$(date +%s)
+          echo "BUILD_START_TIME=$BUILD_START_TIME" >> $GITHUB_ENV
+          
+          make -j$(nproc) BUILD_LOG=1 || exit 1
+          
+          BUILD_END_TIME=$(date +%s)
+          BUILD_DURATION=$((BUILD_END_TIME - BUILD_START_TIME))
+          echo "BUILD_DURATION=$BUILD_DURATION" >> $GITHUB_ENV
+
+          echo "=== ccache 统计 ==="
+          ccache -s
+          
+          # 提取命中次数与未命中次数
+          HITS=$(ccache -s | grep -E "cache hit" | awk '{print $NF}')
+          MISSES=$(ccache -s | grep -E "cache miss" | awk '{print $NF}')
+          # 若格式不同，用兜底匹配
+          [ -z "$HITS" ] && HITS=$(ccache -s | grep -i "hit" | head -n 1 | grep -oE '[0-9]+' | tail -n 1)
+          [ -z "$MISSES" ] && MISSES=$(ccache -s | grep -i "miss" | head -n 1 | grep -oE '[0-9]+' | tail -n 1)
+          
+          HITS=${HITS:-0}
+          MISSES=${MISSES:-0}
+          TOTAL=$((HITS + MISSES))
+          
+          RATIO=0
+          if [ $TOTAL -gt 0 ]; then
+            RATIO=$((HITS * 100 / TOTAL))
+          fi
+          
+          echo "=========================================="
+          echo "       CCACHE 编译加速统计报告             "
+          echo "=========================================="
+          echo "- 缓存命中次数 (Cache Hits)   : $HITS"
+          echo "- 缓存未命中数 (Cache Misses) : $MISSES"
+          echo "- 命中率 (Hit Rate)           : $RATIO%"
+          echo "- 本次编译总耗时              : $((BUILD_DURATION / 60)) 分钟 ($BUILD_DURATION 秒)"
+          echo "=========================================="
+          
+          # 将统计摘要写入 GitHub Summary
+          {
+            echo "### 🚀 Ccache 加速与编译耗时统计"
+            echo "| 指标 | 数值 |"
+            echo "| :--- | :--- |"
+            echo "| 🎯 Ccache 命中率 | **$RATIO%** ($HITS hits / $MISSES misses) |"
+            echo "| ⏱️ 本次编译耗时 | **$((BUILD_DURATION / 60)) 分钟** ($BUILD_DURATION 秒) |"
+          } >> $GITHUB_STEP_SUMMARY
+
+      - name: Save ccache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.ccache
+          # 使用带有 run_id 或时间戳的唯一后缀来保存，避免 GitHub Actions 缓存冲突报错
+          key: ccache-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}-${{ github.run_id }}
+
+      - name: Collect build logs (on failure)
+        if: failure()
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          mkdir -p "${{ github.workspace }}/build-logs"
+          cp .config "${{ github.workspace }}/build-logs/config.txt" 2>/dev/null || true
+          df -h / > "${{ github.workspace }}/build-logs/df.txt" 2>&1 || true
+          du -sh build_dir dl staging_dir > "${{ github.workspace }}/build-logs/du.txt" 2>&1 || true
+          find build_dir -maxdepth 4 -name "*.log" -mmin -360 2>/dev/null | head -40 \
+            | xargs -r -I{} sh -c 'echo "===== {} ====="; tail -n 60 "{}"' \
+            > "${{ github.workspace }}/build-logs/packages-tail.log" 2>&1 || true
+
+      - name: Upload build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ github.run_number }}
+          path: ${{ github.workspace }}/build-logs
+          retention-days: 7
+
+      - name: Organize output files
+        working-directory: ${{ github.workspace }}/openwrt
+        run: |
+          mkdir -p "${{ github.workspace }}/output"
+          find bin/targets -type f \( -name "*.itb" -o -name "*.bin" -o -name "*.img*" -o -name "sha256sums" \) -exec cp -v {} "${{ github.workspace }}/output/" \;
+          find bin/packages -type f -name "*rtl9617c-fxs*.apk" -exec cp -v {} "${{ github.workspace }}/output/" \;
+          ls -lh "${{ github.workspace }}/output"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtl9617c-immortalwrt-${{ env.UPSTREAM_COMMIT }}
+          path: ${{ github.workspace }}/output/*
+          retention-days: 14
+
+      - name: Upload to GitHub Releases
+        if: ${{ inputs.upload_release == true || inputs.upload_release == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ env.UPSTREAM_COMMIT }}-${{ github.run_number }}
+          name: RTL9617C ImmortalWrt (${{ env.UPSTREAM_COMMIT }})
+          body: |
+            - Upstream: `crysister/rtl9617c-immortalwrt` (`${{ env.UPSTREAM_BRANCH }}` @ `${{ env.UPSTREAM_COMMIT }}`)
+            - Filter: `${{ github.event.inputs.device_filter || 'pt1500|pt1570' }}`
+            - Aligned with `derekxi2021/ponwrt` (`jzhou-release` package set)
+          files: ${{ github.workspace }}/output/*
