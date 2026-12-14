@@ -27,27 +27,6 @@ rm -rf feeds/packages/net/v2ray-geodata package/feeds/packages/v2ray-geodata
 rm -rf package/feeds/luci/luci-app-passwall2 package/feeds/luci/luci-app-passwall
 rm -rf package/feeds/packages/xray-core package/feeds/packages/sing-box package/feeds/packages/v2ray-geodata
 
-# 2.1 安装 Tailscale 主程序及 LuCI 界面（先清理可能残留的旧软链接）
-say "Installing tailscale and luci-app-tailscale..."
-rm -rf package/feeds/*/tailscale package/feeds/*/luci-app-tailscale package/feeds/*/luci-i18n-tailscale-zh-cn 2>/dev/null || true
-
-if ./scripts/feeds install tailscale; then
-  say "Installed package: tailscale"
-else
-  warn "标准 feeds 中未直接找到独立 tailscale 包，请检查上游 packages feed 是否包含 tailscale。"
-fi
-
-if ./scripts/feeds install luci-app-tailscale; then
-  say "Installed package: luci-app-tailscale"
-else
-  warn "未找到 luci-app-tailscale 包，跳过安装。"
-fi
-
-./scripts/feeds install luci-i18n-tailscale-zh-cn 2>/dev/null || true
-
-echo "=== 已安装的 tailscale 相关包链接 ==="
-find package/feeds/ -maxdepth 3 -iname "*tailscale*" 2>/dev/null || echo "未在 package/feeds/ 下发现 tailscale 相关包"
-
 # 3. sing-box Go 编译内存保护（防止 GitHub Actions 容器 OOM）
 SB_MK="feeds/passwall_packages/sing-box/Makefile"
 if [ -f "$SB_MK" ]; then
@@ -62,9 +41,13 @@ if [ ! -d "package/luci-app-temp-status" ]; then
   git clone --depth 1 https://github.com/gSpotx2f/luci-app-temp-status.git package/luci-app-temp-status
 fi
 
+# 4.1. 集成温度监控插件 luci-app-tailscale
+say "Cloning luci-app-tailscale..."
+rm -rf package/luci-app-tailscale package/feeds/*/luci-app-tailscale
+git clone --depth 1 https://github.com/asvow/luci-app-tailscale.git package/luci-app-tailscale
+
 # 5. 默认主题设为 Argon（对齐 ponwrt an7581.config）
 if [ -d feeds/luci/themes/luci-theme-argon ] || [ -d package/feeds/luci/luci-theme-argon ]; then
-  sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci-light/Makefile 2>/dev/null || true
 fi
