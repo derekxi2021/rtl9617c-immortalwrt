@@ -27,6 +27,27 @@ rm -rf feeds/packages/net/v2ray-geodata package/feeds/packages/v2ray-geodata
 rm -rf package/feeds/luci/luci-app-passwall2 package/feeds/luci/luci-app-passwall
 rm -rf package/feeds/packages/xray-core package/feeds/packages/sing-box package/feeds/packages/v2ray-geodata
 
+# 2.1 安装 Tailscale 主程序及 LuCI 界面（先清理可能残留的旧软链接）
+say "Installing tailscale and luci-app-tailscale..."
+rm -rf package/feeds/*/tailscale package/feeds/*/luci-app-tailscale package/feeds/*/luci-i18n-tailscale-zh-cn 2>/dev/null || true
+
+if ./scripts/feeds install tailscale; then
+  say "Installed package: tailscale"
+else
+  warn "标准 feeds 中未直接找到独立 tailscale 包，请检查上游 packages feed 是否包含 tailscale。"
+fi
+
+if ./scripts/feeds install luci-app-tailscale; then
+  say "Installed package: luci-app-tailscale"
+else
+  warn "未找到 luci-app-tailscale 包，跳过安装。"
+fi
+
+./scripts/feeds install luci-i18n-tailscale-zh-cn 2>/dev/null || true
+
+echo "=== 已安装的 tailscale 相关包链接 ==="
+find package/feeds/ -maxdepth 3 -iname "*tailscale*" 2>/dev/null || echo "未在 package/feeds/ 下发现 tailscale 相关包"
+
 # 3. sing-box Go 编译内存保护（防止 GitHub Actions 容器 OOM）
 SB_MK="feeds/passwall_packages/sing-box/Makefile"
 if [ -f "$SB_MK" ]; then
@@ -43,6 +64,7 @@ fi
 
 # 5. 默认主题设为 Argon（对齐 ponwrt an7581.config）
 if [ -d feeds/luci/themes/luci-theme-argon ] || [ -d package/feeds/luci/luci-theme-argon ]; then
+  sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci-light/Makefile 2>/dev/null || true
 fi
@@ -88,10 +110,6 @@ if [ -f "$IMG_MK" ]; then
 fi
 
 # 8. 把 FXS 的 LuCI 界面挂到「FXS 机型」的 DEVICE_PACKAGES 上
-#    上游 RTL9617C_FXS_PACKAGES 只含 audio-support / kmod-rtl9617c-fxs / rtl9617c-fxs-tools，
-#    不含 LuCI 界面；而界面包在 .config 里只是 =m（只编译）。
-#    追加到该列表后，per-device rootfs 只会把它装进 FXS 机型，
-#    PT1500-H01 等无 FXS 的机型不会带上。
 if [ -f "$IMG_MK" ] && ! grep -q "luci-app-rtl9617c-fxs" "$IMG_MK"; then
   python3 - "$IMG_MK" << 'PYEOF'
 import sys
@@ -101,7 +119,6 @@ src = open(path, encoding="utf-8").read()
 add = "RTL9617C_FXS_PACKAGES += luci-app-rtl9617c-fxs luci-i18n-rtl9617c-fxs-zh-cn\n"
 marker = "$(eval $(call BuildImage))"
 
-# 必须插在 BuildImage 之前：DEVICE_PACKAGES 在 BuildImage 展开时就已经定型
 if marker in src:
     src = src.replace(marker, add + marker, 1)
 else:
@@ -116,8 +133,5 @@ sed -i "s/hostname='ImmortalWrt'/hostname='RTL9617C-Router'/g" package/base-file
 sed -i "s/hostname='OpenWrt'/hostname='RTL9617C-Router'/g" package/base-files/files/bin/config_generate
 sed -i "s/timezone='UTC'/timezone='CST-8'/g" package/base-files/files/bin/config_generate
 sed -i "s/zonename='UTC'/zonename='Asia\/Shanghai'/g" package/base-files/files/bin/config_generate
-
-# 如需修改默认网关 IP，取消下行注释：
-# sed -i 's/192.168.1.1/192.168.6.1/g' package/base-files/files/bin/config_generate
 
 say "diy-part2.sh completed."
