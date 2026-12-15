@@ -48,13 +48,7 @@ if [ -f "$SB_MK" ]; then
   say "sing-box Makefile patched (GOGC=50)."
 fi
 
-# 4. 集成温度监控插件 luci-app-temp-status
-say "Cloning luci-app-temp-status..."
-if [ ! -d "package/luci-app-temp-status" ]; then
-  git clone --depth 1 https://github.com/gSpotx2f/luci-app-temp-status.git package/luci-app-temp-status
-fi
-
-# 4.1. 集成 Tailscale LuCI 插件 luci-app-tailscale
+# 4. 集成 Tailscale LuCI 插件 luci-app-tailscale
 say "Cloning luci-app-tailscale..."
 rm -rf package/luci-app-tailscale package/feeds/*/luci-app-tailscale
 git clone --depth 1 https://github.com/asvow/luci-app-tailscale.git package/luci-app-tailscale
@@ -74,7 +68,7 @@ else
   warn "未找到 $TS_MK，跳过 Tailscale 冲突处理。"
 fi
 
-# 4.2. ttyd 默认配置兜底（确保刷机后默认启用并监听，减少 Web 终端拒绝连接）
+# 5.1. ttyd 默认配置兜底（确保刷机后默认启用并监听，减少 Web 终端拒绝连接）
 TTYD_CFG="feeds/packages/utils/ttyd/files/ttyd.config"
 if [ -f "$TTYD_CFG" ]; then
   sed -i "s/option enabled '0'/option enabled '1'/g" "$TTYD_CFG" || true
@@ -91,7 +85,7 @@ EOF
   say "Checked/patched default ttyd config."
 fi
 
-# 4.3. ttyd 适配 libwebsockets 5.1（lws_service 改为只跑一轮，不循环会启动即退出）
+# 5.2. ttyd 适配 libwebsockets 5.1（lws_service 改为只跑一轮，不循环会启动即退出）
 mkdir -p feeds/packages/utils/ttyd/patches
 cat > feeds/packages/utils/ttyd/patches/110-ttyd-lws51-loop.patch << 'PATCH'
 --- a/src/server.c
@@ -110,42 +104,10 @@ cat > feeds/packages/utils/ttyd/patches/110-ttyd-lws51-loop.patch << 'PATCH'
 PATCH
 say "Added ttyd libwebsockets 5.1 loop patch."
 
-# 5. 默认主题设为 Argon（对齐 ponwrt an7581.config）
+# 6. 默认主题设为 Argon（对齐 ponwrt an7581.config）
 if [ -d feeds/luci/themes/luci-theme-argon ] || [ -d package/feeds/luci/luci-theme-argon ]; then
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci-light/Makefile 2>/dev/null || true
-fi
-
-# 6. 在概览「系统」卡片第一屏自动显示所有可用温度（CPU + 按硬件自动识别 Wi-Fi 等传感器）
-SYS_JS="feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js"
-if [ -f "$SYS_JS" ] && ! grep -q "luci.temp-status" "$SYS_JS"; then
-  python3 - "$SYS_JS" << 'PYEOF'
-import sys
-p = sys.argv[1]
-s = open(p, "r", encoding="utf-8").read()
-s = s.replace("var callTempInfo = rpc.declare({", "const callTempStatus = rpc.declare({ object: 'luci.temp-status', method: 'getTempStatus' });\nvar callTempInfo = rpc.declare({", 1)
-s = s.replace("uci.load('system')", "uci.load('system'), L.resolveDefault(callTempStatus(), {})", 1)
-temp_logic = """const _parts = [];
-		if (data[9] && typeof data[9] === 'object') {
-			Object.keys(data[9]).sort().forEach(function(k) {
-				const list = data[9][k];
-				if (!Array.isArray(list)) return;
-				list.forEach(function(item) {
-					if (!item || !Array.isArray(item.sources) || !item.sources.length) return;
-					const raw = item.sources[0].temp;
-					if (raw == null) return;
-					const name = (item.title === 'cpu-thermal') ? 'CPU' : (item.title || item.item || 'Sensor');
-					_parts.push(name + ': ' + (Number(raw) / 1000).toFixed(1) + '°C');
-				});
-			});
-		}
-		const _t = tempinfo.tempinfo || _parts.join(', ');
-		if (_t) {"""
-s = s.replace("if (tempinfo.tempinfo) {", temp_logic, 1)
-s = s.replace("fields.splice(7, 0, tempinfo.tempinfo);", "fields.splice(7, 0, _t);", 1)
-open(p, "w", encoding="utf-8").write(s)
-PYEOF
-  say "Patched 10_system.js for overview multi-sensor temperature."
 fi
 
 # 7. 修复上游 target/linux/rtl9617c/image/Makefile 中 apk 包名不匹配问题
