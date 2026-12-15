@@ -91,6 +91,25 @@ EOF
   say "Checked/patched default ttyd config."
 fi
 
+# 4.3. ttyd 适配 libwebsockets 5.1（lws_service 改为只跑一轮，不循环会启动即退出）
+mkdir -p feeds/packages/utils/ttyd/patches
+cat > feeds/packages/utils/ttyd/patches/110-ttyd-lws51-loop.patch << 'PATCH'
+--- a/src/server.c
++++ b/src/server.c
+@@ -608,7 +608,9 @@ int main(int argc, char **argv) {
+     uv_signal_start(&signals[i], signal_cb, sig_nums[i]);
+   }
+
+-  lws_service(context, 0);
++  while (!force_exit) {
++    lws_service(context, 0);
++  }
+
+   for (int i = 0; i < sig_count; i++) {
+     uv_signal_stop(&signals[i]);
+PATCH
+say "Added ttyd libwebsockets 5.1 loop patch."
+
 # 5. 默认主题设为 Argon（对齐 ponwrt an7581.config）
 if [ -d feeds/luci/themes/luci-theme-argon ] || [ -d package/feeds/luci/luci-theme-argon ]; then
   sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
