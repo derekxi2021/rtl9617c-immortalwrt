@@ -261,14 +261,25 @@ jobs:
             echo ">>> [OK] .config 中未发现 =y/=m 的 rust 相关项"
           fi
 
-      - name: Cache ccache
-        uses: actions/cache@v4
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
         with:
           path: /home/runner/.ccache
           key: ccache-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}
           restore-keys: |
             ccache-rtl9617c-${{ github.ref_name }}-
             ccache-rtl9617c-
+
+      - name: Restore Go cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ github.workspace }}/openwrt/tmp/go-build
+            ${{ github.workspace }}/openwrt/dl/go-mod-cache
+          key: go-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}
+          restore-keys: |
+            go-rtl9617c-${{ github.ref_name }}-
+            go-rtl9617c-
 
       - name: Setup ccache
         env:
@@ -292,8 +303,8 @@ jobs:
         working-directory: ${{ github.workspace }}/openwrt
         run: |
           make download -j$(nproc)
-          find dl -size -1024c -exec ls -l {} \;
-          find dl -size -1024c -exec rm -f {} \;
+          find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \;
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
       - name: Compile firmware
         working-directory: ${{ github.workspace }}/openwrt
@@ -396,6 +407,16 @@ jobs:
         with:
           path: /home/runner/.ccache
           key: ccache-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}-${{ github.run_id }}
+
+      - name: Save Go cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ github.workspace }}/openwrt/tmp/go-build
+            ${{ github.workspace }}/openwrt/dl/go-mod-cache
+          key: go-rtl9617c-${{ github.ref_name }}-${{ hashFiles('configs/common.config', 'diy-part*.sh') }}-${{ github.run_id }}
 
       - name: Collect build logs (on failure)
         if: failure()
