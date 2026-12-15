@@ -59,6 +59,21 @@ say "Cloning luci-app-tailscale..."
 rm -rf package/luci-app-tailscale package/feeds/*/luci-app-tailscale
 git clone --depth 1 https://github.com/asvow/luci-app-tailscale.git package/luci-app-tailscale
 
+# luci-app-tailscale 自带 /etc/init.d/tailscale 和 /etc/config/tailscale，
+# tailscale 主程序包也装同名文件，APK 装包时会因冲突失败。
+# 按 asvow README，删掉主程序包自带的那两处，改由 LuCI 插件提供。
+TS_MK="feeds/packages/net/tailscale/Makefile"
+if [ -f "$TS_MK" ]; then
+  sed -i '/\/etc\/init\.d\/tailscale/d;/\/etc\/config\/tailscale/d' "$TS_MK"
+  if grep -qE '/etc/(init\.d|config)/tailscale' "$TS_MK"; then
+    echo ">>> [错误] tailscale Makefile 中仍有冲突文件，停止构建" >&2
+    exit 1
+  fi
+  say "Removed tailscale's own init/config (provided by luci-app-tailscale)."
+else
+  warn "未找到 $TS_MK，跳过 Tailscale 冲突处理。"
+fi
+
 # 4.2. ttyd 默认配置兜底（确保刷机后默认启用并监听，减少 Web 终端拒绝连接）
 TTYD_CFG="feeds/packages/utils/ttyd/files/ttyd.config"
 if [ -f "$TTYD_CFG" ]; then
