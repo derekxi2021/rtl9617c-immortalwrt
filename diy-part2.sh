@@ -143,4 +143,17 @@ sed -i "s/hostname='OpenWrt'/hostname='RTL9617C-Router'/g" package/base-files/fi
 sed -i "s/timezone='UTC'/timezone='CST-8'/g" package/base-files/files/bin/config_generate
 sed -i "s/zonename='UTC'/zonename='Asia\/Shanghai'/g" package/base-files/files/bin/config_generate
 
+# 10. client-stats 的 Makefile 缺 OpenWrt buildroot 签名行，feeds scan 会直接跳过
+CS_MK="feeds/rtl9617c_toys/luci-app-rtl9617c-client-stats/Makefile"
+if [ -f "$CS_MK" ] && ! grep -q "call BuildPackage" "$CS_MK"; then
+  printf '\n# call BuildPackage - OpenWrt buildroot signature\n' >> "$CS_MK"
+  ./scripts/feeds update -i rtl9617c_toys
+  ./scripts/feeds install -p rtl9617c_toys luci-app-rtl9617c-client-stats
+  say "Fixed client-stats Makefile signature and installed it."
+fi
+if [ ! -e "package/feeds/rtl9617c_toys/luci-app-rtl9617c-client-stats/Makefile" ]; then
+  echo "ERROR: luci-app-rtl9617c-client-stats was not installed" >&2
+  exit 1
+fi
+
 say "diy-part2.sh completed."
