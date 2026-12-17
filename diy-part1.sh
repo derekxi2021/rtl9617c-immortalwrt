@@ -18,5 +18,5 @@ if ! grep -q "openwrt-passwall2" feeds.conf.default; then
 fi
 
 if ! grep -q "luci-app-gecoosac" feeds.conf.default; then
-  echo 'src-git gecoosac https://github.com/laipeng668/luci-app-gecoosac.git^2c406733bac34d1ee554aa103f6a76c1b535e0a6' >> feeds.conf.default
+  echo 'src-git gecoosac https://github.com/laipeng668/luci-app-gecoosac.git' >> feeds.conf.default
 fi
