@@ -156,4 +156,78 @@ if [ ! -e "package/feeds/rtl9617c_toys/luci-app-rtl9617c-client-stats/Makefile" 
   exit 1
 fi
 
+# 11. status-temp: show CPU and PON optical module temperature
+TEMP_JS="feeds/rtl9617c_toys/luci-app-rtl9617c-status-temp/htdocs/luci-static/resources/view/status/include/11_rtl9617c_temp.js"
+if [ -f "$TEMP_JS" ]; then
+  cat > "$TEMP_JS" <<'EOF_JS'
+'use strict';
+'require baseclass';
+'require rpc';
+'require view.status.include.10_system as systemInclude';
+var callHardwareStatus = rpc.declare({ object: 'luci.rtl9617c-system', method: 'status', expect: { '': {} }, reject: true });
+var callPonStatus = rpc.declare({ object: 'luci.rtl9617c-pon', method: 'status', expect: { '': {} }, reject: true });
+function formatTemperature(hardware, pon) {
+	var cpu = null;
+	if (hardware && hardware.temperature_mC != null && isFinite(Number(hardware.temperature_mC)))
+		cpu = (Number(hardware.temperature_mC) / 1000).toFixed(1) + '\u00b0C';
+	var raw = pon && pon.transceiver ? Number(pon.transceiver.temperature_raw) : NaN;
+	var ponText = (isFinite(raw) && raw > 0) ? (raw / 256).toFixed(1) + '\u00b0C' : null;
+	if (cpu && ponText) return 'CPU ' + cpu + ' \u00b7 PON ' + ponText;
+	if (cpu) return cpu;
+	if (ponText) return 'PON ' + ponText;
+	return _('Temperature unavailable');
+}
+if (systemInclude && !systemInclude.__rtl9617cPatched && typeof(systemInclude.load) === 'function' && typeof(systemInclude.render) === 'function') {
+	var origLoad = systemInclude.load;
+	var origRender = systemInclude.render;
+	systemInclude.__rtl9617cPatched = true;
+	systemInclude.load = function() {
+		return Promise.all([
+			origLoad.call(this),
+			callHardwareStatus().catch(function() { return null; }),
+			callPonStatus().catch(function() { return null; })
+		]).then(function(results) {
+			return { __rtl9617cWrapper: true, orig: results[0], hardware: results[1], pon: results[2] };
+		});
+	};
+	systemInclude.render = function(data) {
+		var wrapped = (data && data.__rtl9617cWrapper === true);
+		var origData = wrapped ? data.orig : data;
+		var hardware = wrapped ? data.hardware : null;
+		var pon = wrapped ? data.pon : null;
+		var table = origRender.call(this, origData);
+		if (table && typeof(table.querySelectorAll) === 'function') {
+			var tempLabel = _('Temperature');
+			var targetLabel = _('Target Platform');
+			var rows = table.querySelectorAll('tr, .tr');
+			var targetRow = null;
+			var tempCell = null;
+			for (var i = 0; i < rows.length; i++) {
+				var cells = rows[i].querySelectorAll('td, .td');
+				if (cells.length < 2) continue;
+				var key = cells[0].textContent.trim();
+				if (key === tempLabel) tempCell = cells[1];
+				if (key === targetLabel && !targetRow) targetRow = rows[i];
+			}
+			if (tempCell) {
+				tempCell.textContent = formatTemperature(hardware, pon);
+			} else if (targetRow && targetRow.parentNode) {
+				var tempRow = E('tr', { 'class': 'tr' }, [
+					E('td', { 'class': 'td left', 'width': '33%' }, [ tempLabel ]),
+					E('td', { 'class': 'td left' }, [ formatTemperature(hardware, pon) ])
+				]);
+				targetRow.parentNode.insertBefore(tempRow, targetRow);
+			}
+		}
+		return table;
+	};
+}
+return baseclass.extend({ title: '', render: function() { return null; } });
+EOF_JS
+  grep -q temperature_raw "$TEMP_JS" || { echo "ERROR: PON temperature JS not written"; exit 1; }
+  echo "status-temp PON temperature enabled."
+else
+  echo "ERROR: status-temp JS not found: $TEMP_JS"; exit 1
+fi
+
 say "diy-part2.sh completed."
