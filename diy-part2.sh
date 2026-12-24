@@ -230,4 +230,13 @@ else
   echo "ERROR: status-temp JS not found: $TEMP_JS"; exit 1
 fi
 
+# zmesh: assert feed installed, default disabled (enable manually in LuCI)
+[ -f package/feeds/zmesh/zmesh/Makefile ] && [ -f package/feeds/zmesh/luci-app-zmesh/Makefile ] || { echo "ERROR: zmesh feed not installed"; exit 1; }
+ZMESH_CFG="feeds/zmesh/zmesh/files/zmesh.config"
+if grep -q "option enabled '1'" "$ZMESH_CFG"; then
+  sed -i "s/option enabled '1'/option enabled '0'/" "$ZMESH_CFG"
+  echo "zmesh default disabled."
+fi
+grep -q "option enabled '0'" "$ZMESH_CFG" || { echo "ERROR: zmesh default-disable failed"; exit 1; }
+
 say "diy-part2.sh completed."
