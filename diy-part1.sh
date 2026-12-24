@@ -20,3 +20,7 @@ fi
 if ! grep -q "luci-app-gecoosac" feeds.conf.default; then
   echo 'src-git gecoosac https://github.com/laipeng668/luci-app-gecoosac.git' >> feeds.conf.default
 fi
+
+if ! grep -q "fxfall/zmesh" feeds.conf.default; then
+  echo 'src-git zmesh https://github.com/fxfall/zmesh.git^796ee5a2dae091b25bb02ebf48077a356ca27e49' >> feeds.conf.default
+fi
