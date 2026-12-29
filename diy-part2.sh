@@ -259,7 +259,7 @@ o = s:option(Value, "username", translate("Username"))
 o = s:option(Value, "password", translate("Password"))
 o.password = true
 
-api.luci_types(s1, s)
+api.type_cbi_section(s1, s)
 LUAEOF
 
   # 2) 配置生成工具
